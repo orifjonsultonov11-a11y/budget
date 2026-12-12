@@ -1,7 +1,7 @@
 /* Мой бюджет — учёт доходов/расходов + дневной лимит. Данные хранятся только на этом устройстве. */
 (function(){
 'use strict';
-var APP_VERSION='17.7'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
+var APP_VERSION='17.9'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
 /* сравнение версий вида 15, 17.1, 17.17.1: <0, 0, >0 */
 /* версия для компьютера: окно шире 1024 px — боковое меню, две колонки, окна по центру, клавиатура */
 var DESK=false,TOUCH=!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches);
@@ -67,7 +67,7 @@ function normalize(d){
   d=d||emptyData();
   d.v=2;d.cats=Array.isArray(d.cats)?d.cats:[];d.tx=Array.isArray(d.tx)?d.tx:[];d.zero=d.zero||{};
   if(d.limit&&(!Array.isArray(d.limit.periods)||!d.limit.periods.length))d.limit=null;
-  d.inbox=Array.isArray(d.inbox)?d.inbox:[];d.goals=Array.isArray(d.goals)?d.goals:[];d.mcat=d.mcat||{};d.mname=d.mname||{};d.apSeen=Array.isArray(d.apSeen)?d.apSeen:[];d.rcSeen=Array.isArray(d.rcSeen)?d.rcSeen:[];
+  d.inbox=Array.isArray(d.inbox)?d.inbox:[];d.loans=Array.isArray(d.loans)?d.loans:[];d.goals=Array.isArray(d.goals)?d.goals:[];d.mcat=d.mcat||{};d.mname=d.mname||{};d.apSeen=Array.isArray(d.apSeen)?d.apSeen:[];d.rcSeen=Array.isArray(d.rcSeen)?d.rcSeen:[];
   d.del=d.del&&typeof d.del==='object'?d.del:{};d.mt=d.mt&&typeof d.mt==='object'?d.mt:{};d.ap=d.ap||{url:'',key:''};if(!d.ap.key)d.ap.key=randKey();
   return d;
 }
@@ -433,48 +433,98 @@ function forecastAt(d){
   var avg=en.length?en.reduce(function(a,r){return a+r.spent},0)/en.length:0,last=past[past.length-1];
   return{end:p.end,value:Math.round((last.rest+fut.reduce(function(a,r){return a+r.lim},0)-avg*fut.length)/1000)*1000};
 }
+/* итог дня (версия 17.8): заголовок — главное число, текст — по строке на мысль */
+function catSums(from,to){var m={};D.tx.forEach(function(t){if(t.date>=from&&t.date<=to&&isExp(t)){var k=topId(t.cat);m[k]=(m[k]||0)+t.amount}});return m}
+function catLabel(id){var c=C.cat[id];return c?splitName(c.name).label:'Без категории'}
+function topCats(m,n){return Object.keys(m).sort(function(a,b){return m[b]-m[a]}).slice(0,n).map(function(k){return{id:k,s:m[k],name:catLabel(k)}})}
+/* версия 17.9: коротко — заголовок с главным числом и 1–3 строки (картинок и графиков iOS в уведомлениях не показывает) */
+function lnNoteLine(d){
+  if(!D.loans||!D.loans.length)return '';var a=lnSoon(d);if(!a.length)return '';
+  var k=a[0].k,b=a.filter(function(x){return x.k===k}),s=b.reduce(function(t,x){return t+x.sum},0);
+  return '💳 '+(k?'Завтра':'Сегодня')+' платёж: '+(b.length===1?b[0].l.name+' '+fmt(s):b.length+' '+plural(b.length,'кредит','кредита','кредитов')+' на '+fmt(s));
+}
 function dailyNote(d){
-  d=d||today();var spent=sumExp(d,d),r=limitRowFor(d);
-  if(!entered(d))return{title:'Сегодня ещё нет операций',body:'Внеси расходы за день'+(r?(r.carry+r.lim>=0?' · доступно сегодня '+fmt(r.carry+r.lim):' · недостаток '+fmt(-(r.carry+r.lim))):'')+'.'};
-  if(!r)return{title:'Итог дня',body:'Сегодня потрачено '+fmt(spent)+'.'};
-  var nx=limitRowFor(addDays(d,1)),tm=nx?r.rest+nx.lim:0,tail=nx?(tm>=0?'Завтра доступно '+fmt(tm)+'.':'Завтра: недостаток '+fmt(-tm)+'.'):'Период закончился: '+(r.rest<0?'недостаток ':'остаток ')+fmtS(r.rest)+'.';
-  var d0=r.lim-r.spent;
-  return{title:d0>=0?'В лимите · сэкономлено '+fmt(d0):'Перерасход '+fmt(-d0),body:'Потрачено '+fmt(r.spent)+' из '+fmt(r.lim)+'. '+tail};
+  d=d||today();var r=limitRowFor(d),all=D.limit?compute():[],p=D.limit?locate(all,d).cur:null,L=[],ln=lnNoteLine(d);
+  if(!entered(d)){
+    var miss=p?p.rows.filter(function(x){return x.date<d&&x.spent===null}).length:0;
+    if(r){var av=r.carry+r.lim;L.push((av>=0?'Можно потратить '+fmt(av):'Недостаток '+fmt(-av))+(miss?' · не внесено ещё '+miss+' дн.':''))}
+    else if(miss)L.push('Не внесено ещё '+miss+' дн.');
+    L.push(ln||'Трат не было — нажми «внести 0».');
+    return{title:'📝 Внеси траты за сегодня',body:L.join('\n')};
+  }
+  var exp=sumExp(d,d),top=topCats(catSums(d,d),2);
+  if(!r)return{title:'Потрачено сегодня '+fmt(exp),body:[top.map(function(x){return x.name+' '+fmt(x.s)}).join(' · '),ln].filter(Boolean).join('\n')};
+  var out=exp-r.spent,nd=addDays(d,1),np=D.limit?locate(all,nd).cur:null,nx=limitRowFor(nd),sk=streakTo(d);
+  if(p&&d===p.end){
+    L.push('Итог периода: '+(r.rest<0?'недостаток ':'остаток ')+fmtS(r.rest)+(np&&nx?' · с завтра '+fmt(nx.lim)+' в день'+(np.fresh?', с нуля':''):''));
+  }else if(p&&nx){var tm=r.rest+nx.lim;
+    L.push((tm>=0?'Завтра можно '+fmt(tm):'Завтра недостаток '+fmt(-tm))+(sk>=3?' · 🔥 '+sk+' дн. подряд':''));
+  }
+  if(top.length)L.push('Больше всего: '+top[0].name+' '+fmt(top[0].s)+(out>0?' · вне лимита '+fmt(out):''));
+  if(ln)L.push(ln);
+  return{title:(r.spent<=r.lim?'✅ ':'⚠️ ')+'Потрачено '+fmt(r.spent)+' из '+fmt(r.lim),body:L.join('\n')};
 }
 function weekReport(d,asOf){
   d=d||today();asOf=asOf||today();var from=weekStart(d),to=addDays(from,6),upto=to<asOf?to:asOf,pf=addDays(from,-7),pt=addDays(upto,-7);
-  var exp=sumExp(from,upto),prev=sumExp(pf,pt),inc=0,cats={},big=null;
-  D.tx.forEach(function(t){if(t.date<from||t.date>upto||isNX(t.cat))return;if(t.type==='inc'){inc+=t.amount;return}var k=topId(t.cat);cats[k]=(cats[k]||0)+t.amount;if(!big||t.amount>big.amount)big=t});
-  var top=Object.keys(cats).map(function(k){return{id:k,s:cats[k]}}).sort(function(a,b){return b.s-a.s}).slice(0,3);
+  var exp=sumExp(from,upto),prev=sumExp(pf,pt),inc=0,big=null,cats=catSums(from,upto),pcats=catSums(pf,pt);
+  D.tx.forEach(function(t){if(t.date<from||t.date>upto||isNX(t.cat))return;if(t.type==='inc'){inc+=t.amount;return}if(!big||t.amount>big.amount)big=t});
+  var top=topCats(cats,5).map(function(x){x.prev=pcats[x.id]||0;return x});
   var rows=limRows(from,upto),ok=0,over=0,na=0,net=0;rows.forEach(function(r){if(r.spent===null)na++;else{net+=r.lim-r.spent;if(r.spent<=r.lim)ok++;else over++}});
-  var nodays=0;for(var x=from;x<=upto;x=addDays(x,1))if(!entered(x))nodays++;
-  var last=rows.length?rows[rows.length-1]:null;
-  return{from:from,to:to,upto:upto,exp:exp,prev:prev,pct:prev?Math.round((exp-prev)/prev*100):null,inc:inc,top:top,big:big,
+  var days=[],nodays=0;for(var i=0;i<7;i++){var x=addDays(from,i),lr=limitRowFor(x),en=entered(x);if(x<=upto&&!en)nodays++;days.push({d:x,s:sumExp(x,x),lim:lr?lr.lim:null,spent:lr?lr.spent:null,en:en,fut:x>upto})}
+  var last=rows.length?rows[rows.length-1]:null,nDays=diff(from,upto)+1;
+  return{from:from,to:to,upto:upto,exp:exp,prev:prev,pct:prev?Math.round((exp-prev)/prev*100):null,inc:inc,top:top,big:big,days:days,avg:exp/nDays,
     lim:D.limit?{days:rows.length,ok:ok,over:over,na:na,net:net,carry:last?last.rest:null,streak:streakTo(upto),fc:forecastAt(upto)}:null,nodays:nodays};
 }
+function weekTitle(w){var a=P(w.from),b=P(w.to);return a.d+(a.m!==b.m?' '+MONS[a.m-1]:'')+'–'+shortDate(w.to)}
+function txName(t){var c=C.cat[t.cat];return (t.note||'').trim()||(c?splitName(c.name).label:'Покупка')}
 function weeklyNote(d,asOf){
-  var w=weekReport(d,asOf),b='Расходы '+fmt(w.exp)+(w.pct!==null?' ('+(w.pct<=0?'на '+Math.abs(w.pct)+' % меньше':'на '+w.pct+' % больше')+')':'');
-  if(w.lim)b+=' · в лимите '+w.lim.ok+' из '+w.lim.days+' дн.'+(w.lim.carry!==null?' · '+(w.lim.carry<0?'недостаток ':'переходит ')+fmtS(w.lim.carry):'');
-  return{title:'Неделя '+P(w.from).d+(P(w.from).m!==P(w.to).m?' '+MONS[P(w.from).m-1]:'')+'–'+shortDate(w.to),body:b+'. Нажми — полный отчёт.'};
+  var w=weekReport(d,asOf),L=[];
+  if(w.lim&&w.lim.days)L.push('В лимите '+w.lim.ok+' из '+w.lim.days+' дн.'+(w.lim.carry!==null?' · '+(w.lim.carry<0?'недостаток '+fmt(-w.lim.carry):'остатки '+fmtS(w.lim.carry)):''));
+  if(w.top.length)L.push('Больше всего: '+w.top.slice(0,2).map(function(x){return x.name+' '+fmt(x.s)}).join(' · '));
+  if(w.nodays)L.push('Не внесено дней: '+w.nodays+' — открой и допиши');
+  else if(w.lim&&w.lim.fc)L.push('Прогноз на '+shortDate(w.lim.fc.end)+': '+(w.lim.fc.value<0?'не хватит ':'останется ')+fmt(Math.abs(w.lim.fc.value)));
+  return{title:'📊 Неделя '+weekTitle(w)+': '+fmt(w.exp)+(w.pct!==null&&w.pct!==0?' ('+(w.pct<0?'↓':'↑')+Math.abs(w.pct)+' %)':''),body:L.join('\n')};
 }
 function viewReport(){
-  var w=weekReport(UI.report),L=w.lim,h='<div class="topbar" style="justify-content:flex-start"><button class="icon solid" data-act="report-close" aria-label="Назад">'+I.back+'</button><h1 style="margin-top:4px;font-size:26px">Отчёт за неделю</h1></div>';
-  h+='<p class="sub">'+shortDate(w.from)+' – '+shortDate(w.to)+(w.upto<w.to?' · по '+shortDate(w.upto):'')+'</p>';
-  h+='<div class="card"><div class="label">Расходы</div><div class="rbig">'+fmt(w.exp)+' <small>сум</small></div>'+
-    (w.pct!==null?'<div class="small" style="margin-top:4px"><b class="'+(w.pct<=0?'pos':'neg')+'">'+(w.pct<=0?'↓ на '+Math.abs(w.pct):'↑ на '+w.pct)+' %</b> к прошлой неделе ('+fmt(w.prev)+')</div>':'')+
-    '<div class="mt">'+kv('Доходы',w.inc?'+'+fmt(w.inc):'0',w.inc?'pos':'')+'</div></div>';
-  if(L){
-    h+='<div class="card"><h3>Лимит</h3><div class="bigstat"><div><b class="pos">'+L.ok+'</b><span>в лимите</span></div><div><b class="neg">'+L.over+'</b><span>перерасход</span></div><div><b>'+L.streak+'</b><span>'+plural(L.streak,'день','дня','дней')+' подряд</span></div></div>'+
-      '<div class="mt">'+kv('Итог недели',(L.net>=0?'сэкономлено ':'перерасход ')+fmt(Math.abs(L.net)),L.net>=0?'pos':'neg')+
-      (L.carry!==null?kv(L.carry<0?'Недостаток на конец недели':'Остатки на конец недели',fmtS(L.carry),cls(L.carry)):'')+
-      (L.fc?kv('Прогноз на '+shortDate(L.fc.end),(L.fc.value<0?'не хватит ':'останется ')+fmt(Math.abs(L.fc.value)),L.fc.value<0?'neg':'pos'):'')+'</div>'+
-      (L.fc?'<p class="small">Прогноз — если тратить так же, как в среднем в этом периоде.</p>':'')+'</div>';
+  var w=weekReport(UI.report),Lm=w.lim,t=today(),cur=w.from<=t&&t<=w.to;
+  var h='<div class="topbar" style="justify-content:flex-start"><button class="icon solid" data-act="report-close" aria-label="Назад">'+I.back+'</button><h1 style="margin-top:4px;font-size:26px">Отчёт за неделю</h1></div>';
+  h+='<div class="navp" style="margin-top:0"><button class="icon" data-act="rep-nav" data-val="-7" aria-label="Прошлая неделя">'+I.l+'</button><div class="ttl"><b>'+weekTitle(w)+'</b><span>'+(cur?'эта неделя · по '+shortDate(w.upto):'неделя')+'</span></div><button class="icon" data-act="rep-nav" data-val="7" '+(cur?'disabled':'')+' aria-label="Следующая неделя">'+I.r+'</button></div>';
+  h+='<div class="cols">';
+  /* главное число */
+  h+='<div class="card wkhero"><div class="label">Расходы</div><div class="rbig">'+fmt(w.exp)+' <small>сум</small></div>'+
+    (w.pct!==null?'<span class="wkchip '+(w.pct<=0?'pos':'neg')+'">'+(w.pct<=0?'↓ '+Math.abs(w.pct):'↑ '+w.pct)+' % к прошлой неделе</span>':'')+
+    '<div class="wkkv"><div><span>В день</span><b>'+fmt(w.avg)+'</b></div><div><span>Прошлая неделя</span><b>'+fmt(w.prev)+'</b></div><div><span>Доходы</span><b class="'+(w.inc?'pos':'')+'">'+(w.inc?'+'+fmt(w.inc):'0')+'</b></div></div></div>';
+  /* по дням */
+  var mx=1;w.days.forEach(function(x){mx=Math.max(mx,x.s,x.lim||0)});
+  h+='<div class="card"><h3>По дням</h3><div class="wkbars">'+w.days.map(function(x,i){
+    var hp=x.fut?0:Math.round(x.s/mx*100),lp=x.lim?Math.round(x.lim/mx*100):null,st=x.fut?'fut':!x.en?'na':x.spent!==null&&x.spent>x.lim?'over':'ok';
+    return '<button class="wkd '+st+'" data-act="open-day" data-date="'+x.d+'" data-tip="'+esc(longDate(x.d)+': '+(x.fut?'ещё впереди':!x.en?'не внесено':fmt(x.s)+' сум'+(x.lim?' · лимит дня '+fmt(x.lim):'')))+'">'+
+      '<span class="wkv">'+(x.fut||!x.en?'':x.s>=1e6?(x.s/1e6).toFixed(1).replace('.',',')+'м':Math.round(x.s/1000)+'к')+'</span>'+
+      '<span class="wkcol">'+(lp!==null?'<i class="wkl" style="bottom:'+lp+'%"></i>':'')+'<i class="wkf" style="height:'+(x.en&&!x.fut?Math.max(hp,2):0)+'%"></i></span><span class="wkn">'+WD[i]+'</span></button>'}).join('')+'</div>'+
+    '<div class="wkleg"><span><i class="ok"></i>в лимите</span><span><i class="over"></i>перерасход</span><span><i class="na"></i>не внесено</span>'+(D.limit?'<span><i class="ln"></i>лимит дня</span>':'')+'</div></div>';
+  /* лимит */
+  if(Lm&&Lm.days){
+    h+='<div class="card"><h3>Лимит</h3><div class="bigstat"><div><b class="pos">'+Lm.ok+'</b><span>в лимите</span></div><div><b class="neg">'+Lm.over+'</b><span>перерасход</span></div><div><b>'+Lm.streak+'</b><span>'+plural(Lm.streak,'день','дня','дней')+' подряд</span></div></div>'+
+      '<div class="mt">'+kv('Итог недели',(Lm.net>=0?'сэкономлено ':'перерасход ')+fmt(Math.abs(Lm.net)),Lm.net>=0?'pos':'neg')+
+      (Lm.carry!==null?kv(Lm.carry<0?'Недостаток на конец недели':'Остатки на конец недели',fmtS(Lm.carry),cls(Lm.carry)):'')+
+      (Lm.fc?kv('Прогноз на '+shortDate(Lm.fc.end),(Lm.fc.value<0?'не хватит ':'останется ')+fmt(Math.abs(Lm.fc.value)),Lm.fc.value<0?'neg':'pos'):'')+'</div>'+
+      (Lm.fc?'<p class="small">Прогноз — если тратить так же, как в среднем в этом периоде.</p>':'')+'</div>';
   }
-  if(w.top.length){var mx=w.top[0].s;h+='<div class="card"><h3>Больше всего</h3>'+w.top.map(function(x){var c=C.cat[x.id];return '<div class="rtop">'+catBadge(c)+'<div class="rtm"><div class="between"><b>'+esc(c?splitName(c.name).label:'Без категории')+'</b><b>'+fmt(x.s)+'</b></div><div class="rbar"><i style="width:'+Math.max(4,Math.round(x.s/mx*100))+'%;background:'+colorOf(x.id)+'"></i></div></div></div>'}).join('')+'</div>'}
+  /* категории с изменением */
+  if(w.top.length){var m2=w.top[0].s;h+='<div class="card"><h3>На что ушло</h3>'+w.top.map(function(x){var c=C.cat[x.id],ch=x.prev?Math.round((x.s-x.prev)/x.prev*100):null;
+    return '<div class="rtop">'+catBadge(c)+'<div class="rtm"><div class="between"><b>'+esc(x.name)+'</b><b>'+fmt(x.s)+'</b></div><div class="rbar"><i style="width:'+Math.max(4,Math.round(x.s/m2*100))+'%;background:'+colorOf(x.id)+'"></i></div>'+
+      '<div class="small" style="margin-top:4px">'+(w.exp?Math.round(x.s/w.exp*100)+' % расходов':'')+(ch===0?' · как на прошлой неделе':ch!==null?' · <span class="'+(ch<0?'pos':'neg')+'">'+(ch<0?'↓ '+Math.abs(ch):'↑ '+ch)+' %</span> к прошлой неделе':x.prev===0?' · на прошлой неделе не было':'')+'</div></div></div>'}).join('')+'</div>'}
   if(w.big)h+='<div class="card"><h3>Самая крупная покупка</h3><div class="mt">'+txRow(w.big)+'</div></div>';
-  h+='<div class="card">'+kv('Дней без операций',w.nodays?'<span class="neg">'+w.nodays+'</span>':'0')+'</div>';
+  if(w.nodays){var miss=w.days.filter(function(x){return !x.fut&&!x.en});
+    h+='<div class="card warn"><div class="wt">Не внесено: '+w.nodays+' '+plural(w.nodays,'день','дня','дней')+'</div><div class="chips">'+miss.map(function(x){return '<button class="chip" data-act="open-day" data-date="'+x.d+'">'+shortDate(x.d)+'</button>'}).join('')+'</div></div>'}
+  h+='</div>';
   return wrap(h);
 }
+/* как будет выглядеть уведомление (экран «Уведомления») */
+function notePreview(n,when){
+  return '<div class="npv"><div class="npvh"><img src="icon-180.png" alt=""><span>МОЙ БЮДЖЕТ</span><em>'+esc(when)+'</em></div><b>'+esc(n.title)+'</b><p>'+esc(n.body)+'</p></div>';
+}
+
 /* ================= уведомления (версия 17.5): Web Push через сервер Apple Pay =================
    Сервер по расписанию шлёт только сигнал {k:'d'|'w', d:дата}. Текст лежит на телефоне: приложение заранее
    собирает его на 15 дней вперёд (IndexedDB kv/notes) — service worker берёт запись за дату и показывает. */
@@ -560,6 +610,9 @@ function puOpen(search){
   try{history.replaceState(null,'',location.pathname)}catch(e){}
 }
 if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',function(e){if(e.data&&e.data.open&&D){try{puOpen(new URL(e.data.open).search)}catch(x){}render();window.scrollTo(0,0)}});
+function notePrevCard(){var t=today();
+  return '<div class="card"><h3>Как это выглядит</h3><p class="small" style="margin-top:0">По вашим данным на сейчас. Придёт с цифрами на момент отправки.</p>'+
+    notePreview(dailyNote(t),PU.on&&PU.daily!==false?hh(PU.dh==null?21:PU.dh):'21:00')+notePreview(weeklyNote(t,t),PU.on&&PU.weekly!==false?WD[PU.wd==null?6:PU.wd].toLowerCase()+' '+hh(PU.wh==null?20:PU.wh):'вс 20:00')+'</div>'}
 function viewNotif(){
   var h=subTop('Уведомления');
   if(!apBase())return wrap(h+'<div class="card"><p class="small" style="margin-top:0">Уведомления присылает ваш сервер — тот же, что для Apple Pay. Сначала подключите его.</p><button class="btn block mt" data-act="open-ap">Открыть Apple Pay</button></div>');
@@ -570,7 +623,7 @@ function viewNotif(){
     h+='<div class="card"><p class="small" style="margin-top:0"><b>Итог дня</b> — сколько потрачено, лимит, сколько можно завтра. Если день не внесён — напоминание.</p><p class="small"><b>Отчёт за неделю</b> — расходы и сравнение с прошлой неделей, дни в лимите, остатки. Нажатие открывает полный отчёт.</p>'+
       (PU.lost?'<p class="small neg">Уведомления отключились (iPhone сбросил подписку или их запретили). Включите снова.</p>':'')+
       (err?'<p class="small neg">'+esc(err)+'</p>':'')+
-      '<button class="btn block mt" data-act="pu-on"'+(PU.busy?' disabled':'')+'>'+(PU.busy?'Подключаю…':'Включить уведомления')+'</button></div>';
+      '<button class="btn block mt" data-act="pu-on"'+(PU.busy?' disabled':'')+'>'+(PU.busy?'Подключаю…':'Включить уведомления')+'</button></div>'+notePrevCard();
   }else{
     var hs=function(k){var o='';for(var i=0;i<24;i++)o+='<option value="'+i+'"'+(PU[k]===i?' selected':'')+'>'+hh(i)+'</option>';return '<select class="in" data-pu="'+k+'" style="width:110px">'+o+'</select>'};
     var sw=function(k){return '<button class="sw'+(PU[k]?' on':'')+'" data-act="pu-tog" data-val="'+k+'" aria-label="Вкл/выкл"></button>'};
@@ -580,6 +633,7 @@ function viewNotif(){
       (PU.weekly?'<div class="row"><span>День</span><div class="seg mini wd">'+WD.map(function(x,i){return '<button class="'+(PU.wd===i?'on':'')+'" data-act="pu-wd" data-val="'+i+'">'+x+'</button>'}).join('')+'</div></div>'+
       '<div class="row"><span>Время</span>'+hs('wh')+'</div>':'')+'</div>';
     if(err)h+='<p class="small neg" style="margin:0 4px 12px">'+esc(err)+'</p>';
+    h+=notePrevCard();
     h+='<div class="card"><h3>Проверить</h3><p class="small">Пришлёт уведомление прямо сейчас.</p><div class="between mt" style="gap:8px"><button class="btn ghost" style="flex:1" data-act="pu-test" data-val="d">Итог дня</button><button class="btn ghost" style="flex:1" data-act="pu-test" data-val="w">Неделя</button></div></div>';
     h+='<button class="btn ghost block" data-act="report-open">Посмотреть отчёт за эту неделю</button>';
     h+='<button class="btn ghost block danger mt" data-act="pu-off">Выключить уведомления</button>';
@@ -609,7 +663,8 @@ var I={
   face:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v4h-1M9.5 16a3.5 3.5 0 0 0 5 0"/></svg>',
   del:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7z"/><path d="M12 9.5l5 5M17 9.5l-5 5"/></svg>',
   down:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg>',
-  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg>'
+  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg>',
+  check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 };
 
 /* ================= common bits ================= */
@@ -829,6 +884,7 @@ function viewLimitToday(all){
   if(outL.length)h+='<p class="small">Не в лимите сегодня: '+fmt(outL.reduce(function(a,x){return a+x.amount},0))+' сум ('+outL.length+')</p>';
   h+='</div>';
   if(missing.length)h+='<div class="card warn"><div class="wt">Не внесено: '+missing.length+' '+plural(missing.length,'день','дня','дней')+'</div><div class="chips">'+missing.slice(-8).reverse().map(function(x){return '<button class="chip" data-act="open-day" data-date="'+x.date+'">'+shortDate(x.date)+'</button>'}).join('')+'</div><p class="small">Пока в дне нет ни одной операции, его лимит считается неиспользованным. Если трат не было — внеси 0.</p></div>';
+  h+=lnTodayCard();
   h+=backupNag();
   h+='<div class="card"><div class="between"><span class="label">Период · '+range(p)+'</span><span class="label">день '+(i+1)+' из '+p.N+'</span></div><div class="mt">'+kv('Бюджет',fmt(p.limit))+(p.carryIn?kv('Перенос с прошлого',fmtS(p.carryIn),cls(p.carryIn)):'')+kv('Потрачено (в лимите)',fmt(p.spent))+kv('Осталось на период',fmt(p.final),cls(p.final),'total')+'</div></div>';
   return h;
@@ -1534,7 +1590,7 @@ function sySave(){try{if(SY)localStorage.setItem('budget-sync',JSON.stringify(SY
 function syOn(){return !!(SY&&SY.ek&&D&&apBase()&&D.ap.key)}
 var SYM=['limit','zero','mcat','mname'];
 function recH(r){return JSON.stringify(r,function(k,v){return k==='u'?undefined:v})}
-function syColl(d){return [['t:',d.tx],['c:',d.cats],['g:',d.goals],['i:',d.inbox]]}
+function syColl(d){return [['t:',d.tx],['c:',d.cats],['g:',d.goals],['i:',d.inbox],['l:',d.loans]]}
 function apcH(d){return JSON.stringify([d.ap.url||'',d.ap.key||''])}
 function hsBuild(d){var h={};syColl(d).forEach(function(p){p[1].forEach(function(r){h[p[0]+r.id]=recH(r)})});SYM.forEach(function(k){h['m:'+k]=JSON.stringify(d[k]||null)});h['m:apc']=apcH(d);return h}
 /* отметить изменения с прошлого сохранения: u у изменённых записей, надгробия у удалённых, mt у настроек */
@@ -1547,14 +1603,14 @@ function stamp(){
   var old=now-400*864e5;Object.keys(D.del).forEach(function(k){if(D.del[k]<old)delete D.del[k]});
   return ch;
 }
-function syPayload(d){return{v:1,tx:d.tx,cats:d.cats,goals:d.goals,inbox:d.inbox,del:d.del||{},mt:d.mt||{},zero:d.zero,mcat:d.mcat,mname:d.mname,limit:d.limit,apc:{url:d.ap.url||'',key:d.ap.key||''},apSeen:d.apSeen,rcSeen:d.rcSeen,lastBackup:d.lastBackup||null,importedAt:d.importedAt||null}}
+function syPayload(d){return{v:1,tx:d.tx,cats:d.cats,goals:d.goals,inbox:d.inbox,loans:d.loans,del:d.del||{},mt:d.mt||{},zero:d.zero,mcat:d.mcat,mname:d.mname,limit:d.limit,apc:{url:d.ap.url||'',key:d.ap.key||''},apSeen:d.apSeen,rcSeen:d.rcSeen,lastBackup:d.lastBackup||null,importedAt:d.importedAt||null}}
 /* сравнение без учёта порядка ключей и записей */
 function stable(v){if(Array.isArray(v))return '['+v.map(stable).join(',')+']';if(v&&typeof v==='object')return '{'+Object.keys(v).sort().filter(function(k){return v[k]!==undefined}).map(function(k){return JSON.stringify(k)+':'+stable(v[k])}).join(',')+'}';return JSON.stringify(v===undefined?null:v)}
-function canon(p){var q={};Object.keys(p).forEach(function(k){q[k]=p[k]});['tx','cats','goals','inbox'].forEach(function(k){q[k]=(p[k]||[]).slice().sort(function(a,b){return a.id<b.id?-1:a.id>b.id?1:0})});['apSeen','rcSeen'].forEach(function(k){q[k]=(p[k]||[]).slice().sort()});return stable(q)}
+function canon(p){var q={};Object.keys(p).forEach(function(k){q[k]=p[k]});['tx','cats','goals','inbox','loans'].forEach(function(k){q[k]=(p[k]||[]).slice().sort(function(a,b){return a.id<b.id?-1:a.id>b.id?1:0})});['apSeen','rcSeen'].forEach(function(k){q[k]=(p[k]||[]).slice().sort()});return stable(q)}
 function syMerge(L,R){
   var M={},del={},mt={},lm=L.mt||{},rm=R.mt||{};Object.keys(L).forEach(function(k){M[k]=L[k]});
   [L.del||{},R.del||{}].forEach(function(o){Object.keys(o).forEach(function(k){if(!del[k]||o[k]>del[k])del[k]=o[k]})});M.del=del;
-  [['t:','tx'],['c:','cats'],['g:','goals'],['i:','inbox']].forEach(function(p){
+  [['t:','tx'],['c:','cats'],['g:','goals'],['i:','inbox'],['l:','loans']].forEach(function(p){
     var m={},order=[];(L[p[1]]||[]).forEach(function(r){m[r.id]=r;order.push(r.id)});
     (R[p[1]]||[]).forEach(function(r){var o=m[r.id];if(!o){m[r.id]=r;order.push(r.id);return}var a=o.u||0,b=r.u||0;if(b>a||(b===a&&recH(r)>recH(o)))m[r.id]=r});
     M[p[1]]=order.map(function(id){return m[id]}).filter(function(r){var d=del[p[0]+r.id];return !d||(r.u||0)>d});
@@ -1856,11 +1912,180 @@ function viewLim(){var h=subTop('Лимит');
   h+=D.limit?limitCard():'<p class="sub">Задай сумму на период — приложение посчитает лимит на каждый день.</p>'+viewLimitSetup();
   return wrap(h);
 }
+/* ================= кредиты (версия 17.9) =================
+   График платежей из кредитного отчёта KATM (HTML-файл): разбор на устройстве, в данных — только суммы и даты.
+   D.loans: [{id, src:'katm'|'man', num, name, kind, rate, start, end, amount, debt, over, at, day, sched:{'YYYY-MM':[ОД,%]}, pays:[[дата,ОД,%]], paid:{'YYYY-MM':1|0}, nmSet, dSet, u}] */
+function lnNum(s){s=String(s==null?'':s).replace(/[\s ]/g,'').replace(',','.');var v=parseFloat(s);return isFinite(v)?v:0}
+function cap1(s){s=String(s||'').trim().toLowerCase();return s.charAt(0).toUpperCase()+s.slice(1)}
+function bankName(s){
+  s=String(s||'').replace(/^\s*КРЕДИТОР:\s*/i,'').replace(/\s+/g,' ').trim();
+  var q=/["«“]([^"»”]+)["»”]/.exec(s);if(q)return cap1(q[1]);
+  var b=/(\S+)\s+БАНК/i.exec(s);if(b)return cap1(b[1])+' банк';
+  return cap1(s.split(/[,(]/)[0]).slice(0,30);
+}
+function parseKATM(html){
+  var doc=new DOMParser().parseFromString(String(html),'text/html'),txt=doc.body?doc.body.textContent:'';
+  var am=/Время запроса:?\s*(\d{4}-\d\d-\d\d)/.exec(txt),at=am?am[1]:today(),out=[],closed=0;
+  [].slice.call(doc.querySelectorAll('.step-row')).forEach(function(row){
+    var nm=row.querySelector('.step-row__name');if(!nm||!/КРЕДИТОР/i.test(nm.textContent))return;
+    var f={},sched={},pays=[];
+    for(var el=row.nextElementSibling;el&&!el.classList.contains('step-row');el=el.nextElementSibling){
+      [].slice.call(el.querySelectorAll('.item-title')).forEach(function(it){var b=it.querySelector('b');if(!b)return;var lab=it.textContent.split(':')[0].replace(/\s+/g,' ').trim();if(!(lab in f))f[lab]=b.textContent.replace(/\s+/g,' ').trim()});
+      [].slice.call(el.querySelectorAll('table.forecast-table tbody tr')).forEach(function(tr){
+        var tds=[].slice.call(tr.children),ym=/(\d{4})/.exec(tds[0]?tds[0].textContent:'');if(!ym)return;var y=+ym[1],m=1;
+        tds.slice(2).forEach(function(td){if(td.classList.contains('empty')){m+=+(td.getAttribute('colspan')||1);return}
+          var sp=td.querySelectorAll('span'),od=Math.round(lnNum(sp[0]&&sp[0].textContent)),pc=Math.round(lnNum(sp[1]&&sp[1].textContent));
+          if(m<=12&&(od||pc))sched[y+'-'+pad(m)]=[od,pc];m++});
+      });
+      [].slice.call(el.querySelectorAll('table.repayment-table tbody tr')).forEach(function(tr){
+        var td=tr.querySelectorAll('td'),d=td[0]&&td[0].textContent.trim();if(!isDate(d))return;
+        var od=Math.round(lnNum(td[1]&&td[1].textContent)),pc=Math.round(lnNum(td[2]&&td[2].textContent));if(od||pc)pays.push([d,od,pc]);
+      });
+    }
+    if(/закрыт/i.test(f['Статус договора']||'')){closed++;return}
+    var num=f['Номер договора']||'',start=(f['Дата начала договора']||'').slice(0,10),end=(f['Дата окончания договора']||'').slice(0,10);
+    if(!num&&!Object.keys(sched).length)return;
+    var cnt={},day=0;pays.forEach(function(p){var x=+p[0].slice(8);cnt[x]=(cnt[x]||0)+1;if(!day||cnt[x]>cnt[day])day=x});
+    if(!day)day=isDate(start)?+start.slice(8):1;
+    pays.sort(function(a,b){return a[0]<b[0]?-1:1});
+    out.push({id:'katm:'+(num||newId()),src:'katm',num:num,name:bankName(nm.textContent),kind:f['Вид кредита']||'',rate:lnNum(f['Процентная ставка']),start:isDate(start)?start:'',end:isDate(end)?end:'',
+      amount:Math.round(lnNum(f['Сумма договора'])),debt:Math.round(lnNum(f['Остаток всей задолженности'])),over:Math.round(lnNum(f['Просроченная задолженность ОД'])+lnNum(f['Просроченная задолженность %'])),
+      at:at,day:day,sched:sched,pays:pays.slice(-24),paid:{}});
+  });
+  /* два кредита в одном банке: различаем по ставке, иначе по номеру */
+  var dup=function(){var c={};out.forEach(function(l){c[l.name]=(c[l.name]||0)+1});return c},c1=dup();
+  out.forEach(function(l){if(c1[l.name]>1&&l.rate)l.name+=' · '+String(l.rate).replace('.',',')+' %'});
+  var c2=dup(),n2={};out.forEach(function(l){if(c2[l.name]>1){n2[l.name]=(n2[l.name]||0)+1;l.name+=' №'+n2[l.name]}});
+  return{loans:out,at:at,closed:closed};
+}
+function lnSum(l,mk){var s=l.sched&&l.sched[mk];return s?s[0]+s[1]:0}
+function lnSt(l,mk){var p=l.paid&&l.paid[mk];if(p===1)return 'paid';if(p===0)return 'due';
+  if((l.pays||[]).some(function(x){return x[0].slice(0,7)===mk}))return 'paid';return mk<mkOf(today())?'past':'due'}
+function lnDue(l,mk){var a=mk.split('-').map(Number);return mk+'-'+pad(Math.min(l.day||1,dim(a[0],a[1])))}
+function lnColor(l){var i=D.loans.indexOf(l);return 'var('+PAL[(i<0?0:i)%8]+')'}
+function mLabel(mk){var a=mk.split('-');return MON[+a[1]-1]+' '+a[0]}
+function lnMonth(mk){
+  var r={mk:mk,items:[],total:0,od:0,pct:0,left:0,n:0,paid:0};
+  D.loans.forEach(function(l){var s=l.sched&&l.sched[mk];if(!s||!(s[0]+s[1]))return;var st=lnSt(l,mk),sum=s[0]+s[1];
+    r.items.push({l:l,od:s[0],pct:s[1],sum:sum,st:st,due:lnDue(l,mk)});r.total+=sum;r.od+=s[0];r.pct+=s[1];r.n++;if(st==='due')r.left+=sum;else r.paid++});
+  r.items.sort(function(a,b){return a.due<b.due?-1:a.due>b.due?1:b.sum-a.sum});
+  return r;
+}
+function lnRange(){var a=null,b=null;D.loans.forEach(function(l){Object.keys(l.sched||{}).forEach(function(k){if(lnSum(l,k)){if(!a||k<a)a=k;if(!b||k>b)b=k}})});return{a:a,b:b}}
+/* какой месяц показать: первый с неоплаченным (текущий или два следующих), иначе текущий */
+function lnDefMonth(){var cm=mkOf(today());for(var i=0;i<3;i++){var m=lnMonth(addMonths(cm,i));if(m.left>0)return m.mk}return cm}
+/* платежи в день d и d+1 — для уведомления «Итог дня» */
+function lnSoon(d){var r=[];[0,1].forEach(function(k){var x=addDays(d,k),mk=mkOf(x);D.loans.forEach(function(l){if(lnSum(l,mk)&&lnDue(l,mk)===x&&lnSt(l,mk)==='due')r.push({l:l,k:k,sum:lnSum(l,mk)})})});return r}
+function lnStatus(){
+  if(!D.loans.length)return 'График платежей из отчёта KATM';
+  var m=lnMonth(lnDefMonth()),mn=MON[+m.mk.slice(5)-1].toLowerCase();
+  if(!m.n)return 'В этом месяце платежей нет';
+  return m.left?'За '+mn+' к оплате '+fmt(m.left)+' сум · оплачено '+m.paid+' из '+m.n:'<span class="pos">За '+mn+' всё оплачено</span>';
+}
+function lnShortK(v){return v>=1e6?(v/1e6).toFixed(v>=1e7?0:1).replace('.',',')+' млн':Math.round(v/1000)+' тыс'}
+function lnHero(m){
+  var h='<div class="card lnhero"><div class="label">Платёж за '+mLabel(m.mk).toLowerCase()+'</div><div class="rbig">'+fmt(m.total)+' <small>сум</small></div>';
+  if(m.n)h+='<div class="split mt">'+m.items.map(function(x){return '<i style="flex:'+x.sum+';background:'+lnColor(x.l)+(x.st!=='due'?';opacity:.35':'')+'"></i>'}).join('')+'</div>';
+  h+=m.n?'<span class="wkchip '+(m.left?'':'pos')+'">'+(m.left?'Оплачено '+m.paid+' из '+m.n+' · осталось '+fmt(m.left):'✓ Всё оплачено')+'</span>':'<p class="small">В этом месяце по графику платить нечего.</p>';
+  if(m.n)h+='<div class="wkkv"><div><span>Долг</span><b>'+fmt(m.od)+'</b></div><div><span>Проценты</span><b>'+fmt(m.pct)+'</b></div><div><span>Кредитов</span><b>'+m.n+'</b></div></div>';
+  return h+'</div>';
+}
+function lnList(m){
+  if(!m.n)return '';var t=today();
+  return '<div class="card"><h3>Кому и сколько</h3>'+m.items.map(function(x){
+    var dd=diff(t,x.due),paid=x.st!=='due',when=paid?(x.st==='past'?'прошёл':'оплачено'):dd<0?'<span class="warnc">до '+shortDate(x.due)+' · оплатили?</span>':dd===0?'<span class="neg">сегодня</span>':dd<=3?'<span class="warnc">через '+dd+' '+plural(dd,'день','дня','дней')+'</span>':'до '+shortDate(x.due);
+    return '<div class="lnrow'+(paid?' done':'')+'"><i class="lndot" style="background:'+lnColor(x.l)+'"></i><div class="lnm"><b>'+esc(x.l.name)+'</b><span>'+when+(paid||dd<0?'':x.od&&x.pct?' · долг '+fmt(x.od)+' + % '+fmt(x.pct):!x.od?' · только проценты':'')+'</span></div>'+
+      '<b class="lnsum">'+fmt(x.sum)+'</b><button class="lnck'+(paid?' on':'')+'" data-act="ln-paid" data-id="'+esc(x.l.id)+'" data-val="'+m.mk+'" aria-label="'+(paid?'Отметить неоплаченным':'Отметить оплаченным')+'">'+I.check+'</button></div>'}).join('')+
+    '<div class="kv total"><span>Итого за '+MON[+m.mk.slice(5)-1].toLowerCase()+'</span><b>'+fmt(m.total)+'</b></div>'+
+    (m.left&&m.n-m.paid>1&&m.mk<=mkOf(t)?'<button class="link" data-act="ln-all" data-val="'+m.mk+'">Уже всё оплачено — отметить все</button>':'')+
+    '<p class="small">Нажмите ✓, когда оплатите. Точную сумму перед оплатой сверьте в приложении банка.</p></div>';
+}
+function lnBars(sel){
+  var cm=mkOf(today()),ms=[],mx=1;for(var i=0;i<12;i++){var mk=addMonths(cm,i),m=lnMonth(mk);ms.push(m);mx=Math.max(mx,m.total)}
+  var h='<div class="card"><h3>По месяцам</h3><div class="lnbars">'+ms.map(function(m){var a=m.mk.split('-');
+    return '<button class="lnb'+(m.mk===sel?' on':'')+'" data-act="ln-m" data-val="'+m.mk+'" data-tip="'+esc(mLabel(m.mk)+': '+fmt(m.total)+' сум')+'"><span class="wkv">'+(m.total?lnShortK(m.total).replace(' тыс','к').replace(' млн','м'):'')+'</span><span class="lncol">'+
+      m.items.slice().reverse().map(function(x){return '<i style="height:'+(x.sum/mx*100).toFixed(1)+'%;background:'+lnColor(x.l)+'"></i>'}).join('')+'</span><span class="wkn">'+MONS[+a[1]-1]+(a[1]==='01'?'<br>'+a[0].slice(2):'')+'</span></button>'}).join('')+'</div>';
+  h+='<div class="wkleg">'+D.loans.map(function(l){return '<span><i style="background:'+lnColor(l)+'"></i>'+esc(l.name)+'</span>'}).join('')+'</div>';
+  for(var j=1;j<ms.length;j++){var p=ms[j-1].total,c=ms[j].total;
+    if(p&&c>p*1.1){h+='<p class="small">С '+MONG[+ms[j].mk.slice(5)-1]+' '+ms[j].mk.slice(0,4)+' платёж вырастет до '+fmt(c)+' сум (+'+fmt(c-p)+').</p>';break}
+    if(p&&c<p*0.9){h+='<p class="small">С '+MONG[+ms[j].mk.slice(5)-1]+' '+ms[j].mk.slice(0,4)+' платёж станет меньше: '+fmt(c)+' сум.</p>';break}}
+  var mxm=ms.reduce(function(a,m){return m.total>a.total?m:a},ms[0]);
+  if(mxm.total>ms[0].total*1.1)h+='<p class="small" style="margin-top:4px">Больше всего за год — '+fmt(mxm.total)+' сум ('+mLabel(mxm.mk).toLowerCase()+').</p>';
+  return h+'</div>';
+}
+function lnSummary(){
+  var cm=mkOf(today()),left=0,pct=0,last=null,debt=0,at=null,over=0;
+  D.loans.forEach(function(l){debt+=l.debt||0;over+=l.over||0;if(l.at&&(!at||l.at<at))at=l.at;Object.keys(l.sched||{}).forEach(function(k){if(k<cm||!lnSum(l,k))return;if(lnSt(l,k)==='due'){left+=lnSum(l,k);pct+=l.sched[k][1]}if(!last||k>last)last=k})});
+  return '<div class="card"><h3>Всего</h3><div class="mt">'+(debt?kv('Долг на '+shortDate(at)+' '+at.slice(0,4),fmt(debt)):'')+(over?kv('Просрочено на дату отчёта',fmt(over),'neg'):'')+
+    kv('Осталось заплатить по графику',fmt(left))+kv('из них проценты',fmt(pct))+(last?kv('Последний платёж',mLabel(last).toLowerCase(),'','total'):'')+'</div>'+
+    (at?'<p class="small">График — из отчёта KATM от '+shortDate(at)+' '+at.slice(0,4)+'. Банк может пересчитать платёж (досрочное погашение, просрочка) — загрузите свежий отчёт, отметки об оплате сохранятся.</p>':'')+'</div>';
+}
+function lnDetail(l){
+  var cm=mkOf(today()),ks=Object.keys(l.sched||{}).filter(function(k){return lnSum(l,k)}).sort(),od=0;ks.forEach(function(k){if(k>=cm)od+=l.sched[k][0]});
+  var pp=l.amount?Math.max(0,Math.min(100,Math.round((l.amount-od)/l.amount*100))):null,nx=ks.filter(function(k){return k>=cm}).slice(0,6);
+  var o='',dv=+draft('ln-day-'+l.id,l.day);for(var i=1;i<=31;i++)o+='<option value="'+i+'"'+(dv===i?' selected':'')+'>'+i+'</option>';
+  var h='<div class="lndet">';
+  if(pp!==null)h+='<p class="small" style="margin:0">Выплачено ≈ '+pp+' % · осталось долга '+fmt(od)+'</p><div class="mbar"><i style="width:'+pp+'%;background:'+lnColor(l)+'"></i></div>';
+  h+='<div class="mt">'+(l.kind?kv('Вид',esc(l.kind)):'')+(l.rate?kv('Ставка',String(l.rate).replace('.',',')+' %'):'')+(l.start?kv('Договор',fmtD(l.start)+' – '+(l.end?fmtD(l.end):'…')):'')+(l.amount?kv('Сумма договора',fmt(l.amount)):'')+(l.debt?kv('Долг на '+shortDate(l.at),fmt(l.debt)):'')+(l.over?kv('Просрочено',fmt(l.over),'neg'):'')+'</div>';
+  if(nx.length)h+='<div class="label mt">Ближайшие платежи</div>'+nx.map(function(k){var st=lnSt(l,k);return kv(mLabel(k)+(st==='paid'?' ✓':''),fmt(lnSum(l,k)),st==='paid'?'muted':'')}).join('');
+  if((l.pays||[]).length)h+='<div class="label mt">Последние оплаты (по отчёту)</div>'+l.pays.slice(-3).reverse().map(function(p){return kv(fmtD(p[0]),fmt(p[1]+p[2]))}).join('');
+  h+='<div class="row mt"><span>Название</span><input class="in" data-k="ln-name-'+esc(l.id)+'" value="'+esc(draft('ln-name-'+l.id,l.name))+'" style="width:170px"></div>'+
+    '<div class="row"><span>День платежа</span><select class="in" data-k="ln-day-'+esc(l.id)+'" style="width:90px">'+o+'</select></div>'+
+    '<div class="between mt" style="gap:8px"><button class="btn ghost" style="flex:1" data-act="ln-save" data-id="'+esc(l.id)+'">Сохранить</button><button class="btn ghost danger" style="flex:1" data-act="ln-del" data-id="'+esc(l.id)+'">'+(UI.lnDel===l.id?'Точно удалить?':'Удалить')+'</button></div>';
+  return h+'</div>';
+}
+function lnImportCard(){
+  var h='<div class="card"><h3>'+(D.loans.length?'Обновить из отчёта KATM':'Загрузить отчёт KATM')+'</h3><p class="small" style="margin-top:4px">Файл кредитного отчёта (.html), который выдаёт KATM — например, через my.gov.uz или infokredit.uz. Приложение возьмёт из него только суммы и даты платежей по действующим кредитам; личные данные из отчёта не сохраняются.</p>'+
+    '<label class="btn block mt filebtn">Выбрать файл отчёта<input type="file" accept=".html,.htm,text/html" data-file="katm" hidden></label>';
+  var K=UI.katm;
+  if(K){var cm=mkOf(today());h+='<div class="pend mt"><b>Отчёт от '+fmtD(K.at)+': '+K.loans.length+' '+plural(K.loans.length,'действующий кредит','действующих кредита','действующих кредитов')+'</b>'+(K.closed?'<p class="small">Закрытые пропущены: '+K.closed+'</p>':'')+
+    K.loans.map(function(l){var ks=Object.keys(l.sched).filter(function(k){return k>=cm&&l.sched[k][0]+l.sched[k][1]}).sort();return kv(esc(l.name),ks.length?fmt(lnSum(l,ks[0]))+' / мес':'—')}).join('')+
+    '<div class="between mt" style="gap:8px"><button class="btn" style="flex:1" data-act="ln-imp">Сохранить</button><button class="btn ghost" style="flex:1" data-act="ln-imp-x">Отмена</button></div></div>'}
+  return h+'</div>';
+}
+function lnManCard(){
+  if(!UI.lnMan)return '<button class="btn ghost block" data-act="ln-man">+ Добавить кредит вручную</button>';
+  var o='';for(var i=1;i<=31;i++)o+='<option value="'+i+'"'+(+draft('lm-day',1)===i?' selected':'')+'>'+i+'</option>';
+  return '<div class="card"><h3>Кредит вручную</h3><p class="small" style="margin-top:4px">Если его нет в отчёте: одинаковый платёж каждый месяц.</p>'+
+    '<div class="row"><span>Название</span><input class="in" data-k="lm-name" value="'+esc(draft('lm-name',''))+'" placeholder="Рассрочка" style="width:170px"></div>'+
+    '<div class="row"><span>Платёж в месяц</span><input class="in" data-k="lm-sum" data-money inputmode="numeric" value="'+money('lm-sum','')+'" style="width:150px"></div>'+
+    '<div class="row"><span>День платежа</span><select class="in" data-k="lm-day" style="width:90px">'+o+'</select></div>'+
+    '<div class="row"><span>Первый месяц</span><input class="in" type="month" data-k="lm-from" value="'+esc(draft('lm-from',mkOf(today())))+'"></div>'+
+    '<div class="row"><span>Последний месяц</span><input class="in" type="month" data-k="lm-to" value="'+esc(draft('lm-to',addMonths(mkOf(today()),11)))+'"></div>'+
+    '<div class="between mt" style="gap:8px"><button class="btn" style="flex:1" data-act="ln-man-add">Добавить</button><button class="btn ghost" style="flex:1" data-act="ln-man">Отмена</button></div></div>';
+}
+function viewLoans(){
+  var h=subTop('Кредиты');
+  if(!D.loans.length){
+    h+='<div class="card lnhero"><div class="label">Сколько платить каждый месяц</div><p class="small" style="margin-top:6px">Загрузите кредитный отчёт KATM — приложение покажет платежи по всем кредитам: сколько и кому платить в этом месяце, что уже оплачено и как меняется платёж дальше.</p></div>';
+    return wrap(h+lnImportCard()+lnManCard());
+  }
+  var r=lnRange(),mk=UI.lm||lnDefMonth(),m=lnMonth(mk),cm=mkOf(today());
+  h+='<div class="navp" style="margin-top:0"><button class="icon" data-act="ln-nav" data-val="-1" '+(r.a&&mk<=r.a?'disabled':'')+' aria-label="Прошлый месяц">'+I.l+'</button><div class="ttl"><b>'+mLabel(mk)+'</b><span>'+(mk===cm?'этот месяц':mk>cm?'через '+(function(){var a=mk.split('-').map(Number),b=cm.split('-').map(Number),n=(a[0]-b[0])*12+a[1]-b[1];return n+' '+plural(n,'месяц','месяца','месяцев')})():'прошедший месяц')+'</span></div><button class="icon" data-act="ln-nav" data-val="1" '+(r.b&&mk>=r.b?'disabled':'')+' aria-label="Следующий месяц">'+I.r+'</button></div>';
+  h+='<div class="cols">'+lnHero(m)+lnList(m)+lnBars(mk)+lnSummary();
+  h+='<div class="card"><h3>Кредиты</h3>'+D.loans.map(function(l){var op=UI.lnOpen===l.id,nx=lnSum(l,mk);
+    return '<button class="lnrow lnhd" data-act="ln-open" data-id="'+esc(l.id)+'"><i class="lndot" style="background:'+lnColor(l)+'"></i><div class="lnm"><b>'+esc(l.name)+'</b><span>'+esc([l.kind.replace(/\s*кредит$/i,''),l.rate&&l.name.indexOf(' %')<0?String(l.rate).replace('.',',')+' %':'',l.day?l.day+'-го числа':''].filter(Boolean).join(' · '))+'</span></div><b class="lnsum">'+(nx?fmt(nx):'—')+'</b><span class="lnchev'+(op?' op':'')+'">'+I.r+'</span></button>'+(op?lnDetail(l):'')}).join('')+'</div>';
+  h+='</div>'+lnImportCard()+lnManCard();
+  return wrap(h);
+}
+/* «Лимит → Сегодня»: платёж скоро (≤ 5 дней) или просрочен */
+function lnTodayCard(){
+  if(!D.loans||!D.loans.length)return '';var t=today(),it=[];
+  [mkOf(t),addMonths(mkOf(t),1)].forEach(function(mk){lnMonth(mk).items.forEach(function(x){if(x.st==='due'&&diff(t,x.due)<=5)it.push(x)})});
+  if(!it.length)return '';var s=it.reduce(function(a,x){return a+x.sum},0),d0=it[0].due,dd=diff(t,d0);
+  return '<div class="card lnsoon" data-act="go-loans" style="cursor:pointer"><div class="between"><span class="label">Кредиты · '+(dd<0?'<span class="warnc">срок '+shortDate(d0)+' прошёл — оплатили?</span>':dd===0?'платёж сегодня':'ближайший платёж '+shortDate(d0))+'</span><b>'+fmt(s)+'</b></div><p class="small" style="margin:4px 0 0">'+it.map(function(x){return esc(x.l.name)+' '+fmt(x.sum)}).join(' · ')+'</p></div>';
+}
+function lnApplyImport(K){
+  var old={};D.loans.forEach(function(l){old[l.id]=l});
+  var keep=D.loans.filter(function(l){return l.src!=='katm'}),nw=K.loans.map(function(l){var o=old[l.id];if(o){l.paid=o.paid||{};if(o.nmSet){l.name=o.name;l.nmSet=true}if(o.dSet){l.day=o.day;l.dSet=true}}return l});
+  D.loans=nw.concat(keep);
+}
 function viewSettings(){
   if(UI.setView==='cats')return viewCats();
   if(UI.setView==='lim')return viewLim();
   if(UI.setView==='nx')return viewNX();
   if(UI.setView==='res')return viewReserve();
+  if(UI.setView==='loans')return viewLoans();
   if(UI.setView==='notif')return viewNotif();
   if(UI.setView==='widget')return viewWidget();
   if(UI.setView==='stats')return viewStatsAdmin();
@@ -1882,6 +2107,7 @@ function viewSettings(){
   var RS=reserve();
   h+=navRow('open-cats','Категории','В лимите '+inL+' из '+ex.length+' категорий расходов');
   h+=navRow('open-res','Запас и цели',fmt(RS.total)+' сум'+(RS.inv>0?' · в инвестициях '+fmt(RS.inv):'')+(D.goals.length?' · целей: '+D.goals.length:''));
+  h+=navRow('open-loans','Кредиты',lnStatus());
   h+=navRow('open-ap','Apple Pay и чеки',apStatus());
   h+=navRow('open-sync','Синхронизация',syStatus());
   h+=navRow('open-notif','Уведомления',puStatus());
@@ -2053,6 +2279,12 @@ function summarize(cats,tx){
   return tx.length+' '+plural(tx.length,'операция','операции','операций')+' ('+e+' расх., '+i+' дох.), '+cats.length+' '+plural(cats.length,'категория','категории','категорий')+(dates.length?', с '+shortDate(dates[0])+' '+dates[0].slice(0,4)+' по '+shortDate(dates[dates.length-1])+' '+dates[dates.length-1].slice(0,4):'')+'.';
 }
 function handleFile(kind,file){
+  if(kind==='katm'){
+    var kr=new FileReader();kr.onload=function(){var res;try{res=parseKATM(kr.result)}catch(e){res=null}
+      if(!res||(!res.loans.length&&!res.closed)){toast('Не похоже на отчёт KATM');return}
+      if(!res.loans.length){toast('В отчёте нет действующих кредитов');return}
+      UI.katm=res;render()};kr.onerror=function(){toast('Не удалось прочитать файл')};kr.readAsText(file);return;
+  }
   if(kind==='mm'){
     toast('Читаю файл…');
     Promise.all([loadSql(),file.arrayBuffer()]).then(function(r){
@@ -2355,10 +2587,34 @@ var A={
   'pu-test':function(el){puTest(el.dataset.val)},
   'report-open':function(){UI.report=today();window.scrollTo(0,0)},
   'report-close':function(){UI.report=null;window.scrollTo(0,0)},
+  'rep-nav':function(el){var d=addDays(UI.report||today(),+el.dataset.val);UI.report=d>today()?today():d},
   'open-nx':function(){UI.setView='nx';window.scrollTo(0,0)},
   'nx-back':function(){UI.setView='cats';window.scrollTo(0,0)},
   'nx-tog':function(el){var c=C.cat[el.dataset.id];if(!c)return;c.nx=!c.nx;if(!c.nx)delete c.nx;rebuild();persist();toast('«'+splitName(c.name).label+'» — '+(c.nx?(c.type==='inc'?'не доход, возврат вложений':'не расход, вложение'):(c.type==='inc'?'снова доход':'снова расход')))},
   'open-res':function(){UI.setView='res';window.scrollTo(0,0)},
+  'open-loans':function(){UI.setView='loans';UI.lm=null;UI.lnOpen=null;window.scrollTo(0,0)},
+  'go-loans':function(){UI.tab='settings';UI.setView='loans';UI.lm=null;UI.sShop=null;window.scrollTo(0,0)},
+  'ln-nav':function(el){UI.lm=addMonths(UI.lm||lnDefMonth(),+el.dataset.val)},
+  'ln-m':function(el){UI.lm=el.dataset.val},
+  'ln-paid':function(el){var l=D.loans.filter(function(x){return x.id===el.dataset.id})[0],mk=el.dataset.val;if(!l)return;
+    l.paid=Object.assign({},l.paid||{});var was=lnSt(l,mk)!=='due';l.paid[mk]=was?0:1;persist();
+    if(!was){var m=lnMonth(mk);toast(m.left?'Оплачено · осталось '+fmt(m.left):'Всё за '+MON[+mk.slice(5)-1].toLowerCase()+' оплачено')}},
+  'ln-open':function(el){UI.lnOpen=UI.lnOpen===el.dataset.id?null:el.dataset.id;UI.lnDel=null},
+  'ln-save':function(el){var id=el.dataset.id,l=D.loans.filter(function(x){return x.id===id})[0];if(!l)return;
+    var n=String(draft('ln-name-'+id,l.name)).trim(),d=+draft('ln-day-'+id,l.day);
+    if(n&&n!==l.name){l.name=n.slice(0,40);l.nmSet=true}if(d>=1&&d<=31&&d!==l.day){l.day=d;l.dSet=true}
+    delete UI.d['ln-name-'+id];delete UI.d['ln-day-'+id];persist();toast('Сохранено')},
+  'ln-del':function(el){var id=el.dataset.id;if(UI.lnDel!==id){UI.lnDel=id;return}
+    D.loans=D.loans.filter(function(x){return x.id!==id});UI.lnDel=null;UI.lnOpen=null;persist();toast('Кредит удалён')},
+  'ln-imp':function(){if(!UI.katm)return;var n=UI.katm.loans.length;lnApplyImport(UI.katm);UI.katm=null;UI.lm=null;persist();toast('Загружено: '+n+' '+plural(n,'кредит','кредита','кредитов'));window.scrollTo(0,0)},
+  'ln-imp-x':function(){UI.katm=null},
+  'ln-all':function(el){var mk=el.dataset.val;lnMonth(mk).items.forEach(function(x){if(x.st==='due'){x.l.paid=Object.assign({},x.l.paid||{});x.l.paid[mk]=1}});UI.lm=null;persist();toast('Отмечено: '+MON[+mk.slice(5)-1].toLowerCase()+' оплачен')},
+  'ln-man':function(){UI.lnMan=!UI.lnMan},
+  'ln-man-add':function(){var n=String(draft('lm-name','')).trim(),a=+digits(draft('lm-sum','')),d=+draft('lm-day',1),f=draft('lm-from',mkOf(today())),t=draft('lm-to',addMonths(mkOf(today()),11));
+    if(!n){toast('Введите название');return}if(!(a>0)){toast('Введите платёж');return}if(!/^\d{4}-\d\d$/.test(f)||!/^\d{4}-\d\d$/.test(t)||t<f){toast('Проверьте месяцы');return}
+    var sc={},k=f,i=0;while(k<=t&&i<600){sc[k]=[a,0];k=addMonths(k,1);i++}
+    D.loans.push({id:'man:'+newId(),src:'man',name:n.slice(0,40),kind:'',rate:0,start:f+'-'+pad(Math.min(d,28)),end:'',amount:0,debt:0,over:0,at:'',day:d,sched:sc,pays:[],paid:{}});
+    ['lm-name','lm-sum','lm-day','lm-from','lm-to'].forEach(function(x){delete UI.d[x]});UI.lnMan=false;UI.lm=null;persist();toast('Кредит добавлен')},
   'g-new':function(){UI.gForm=!UI.gForm},
   'g-create':function(){var n=String(draft('gn','')).trim(),t=+digits(draft('gt','')),d=draft('gd','');if(!n){toast('Введи название');return}if(!(t>0)){toast('Введи сумму цели');return}
     D.goals.push({id:newId(),name:n,target:t,due:/^\d{4}-\d{2}$/.test(d)?d:null,saved:0,t:Date.now()});['gn','gt','gd'].forEach(function(k){delete UI.d[k]});UI.gForm=false;persist();toast('Цель создана')},
@@ -2545,6 +2801,6 @@ async function init(){
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(function(){});
   setInterval(tick,30000);checkUpdate();apSync(true);statsPing();syncNow();puCheck();
 }
-window.__budget={get D(){return D},PU:function(){return PU},notesBuild:function(){return notesBuild()},sync:function(o){return syncNow(o)},save:function(){rebuild();persist();flush()},UI:UI,render:render,parseReceipt:parseReceipt,dailyNote:dailyNote,weeklyNote:weeklyNote,widgetSummary:widgetSummary};
+window.__budget={get D(){return D},PU:function(){return PU},notesBuild:function(){return notesBuild()},sync:function(o){return syncNow(o)},save:function(){rebuild();persist();flush()},UI:UI,render:render,parseReceipt:parseReceipt,dailyNote:dailyNote,weeklyNote:weeklyNote,widgetSummary:widgetSummary,lnMonth:lnMonth};
 init();
 })();
