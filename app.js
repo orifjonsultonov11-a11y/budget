@@ -1,7 +1,7 @@
 /* Мой бюджет — учёт доходов/расходов + дневной лимит. Данные хранятся только на этом устройстве. */
 (function(){
 'use strict';
-var APP_VERSION='17.9'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
+var APP_VERSION='17.10'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
 /* сравнение версий вида 15, 17.1, 17.17.1: <0, 0, >0 */
 /* версия для компьютера: окно шире 1024 px — боковое меню, две колонки, окна по центру, клавиатура */
 var DESK=false,TOUCH=!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches);
@@ -1991,14 +1991,49 @@ function lnHero(m){
   return h+'</div>';
 }
 function lnList(m){
-  if(!m.n)return '';var t=today();
+  if(!m.n)return '';var t=today(),P1=UI.lnPay;
   return '<div class="card"><h3>Кому и сколько</h3>'+m.items.map(function(x){
     var dd=diff(t,x.due),paid=x.st!=='due',when=paid?(x.st==='past'?'прошёл':'оплачено'):dd<0?'<span class="warnc">до '+shortDate(x.due)+' · оплатили?</span>':dd===0?'<span class="neg">сегодня</span>':dd<=3?'<span class="warnc">через '+dd+' '+plural(dd,'день','дня','дней')+'</span>':'до '+shortDate(x.due);
     return '<div class="lnrow'+(paid?' done':'')+'"><i class="lndot" style="background:'+lnColor(x.l)+'"></i><div class="lnm"><b>'+esc(x.l.name)+'</b><span>'+when+(paid||dd<0?'':x.od&&x.pct?' · долг '+fmt(x.od)+' + % '+fmt(x.pct):!x.od?' · только проценты':'')+'</span></div>'+
-      '<b class="lnsum">'+fmt(x.sum)+'</b><button class="lnck'+(paid?' on':'')+'" data-act="ln-paid" data-id="'+esc(x.l.id)+'" data-val="'+m.mk+'" aria-label="'+(paid?'Отметить неоплаченным':'Отметить оплаченным')+'">'+I.check+'</button></div>'}).join('')+
+      '<b class="lnsum">'+fmt(x.sum)+'</b><button class="lnck'+(paid?' on':'')+'" data-act="ln-paid" data-id="'+esc(x.l.id)+'" data-val="'+m.mk+'" aria-label="'+(paid?'Отметить неоплаченным':'Отметить оплаченным')+'">'+I.check+'</button></div>'+(P1&&P1.mk===m.mk&&!P1.all&&P1.ids[0]===x.l.id?lnPayBox(m):'')}).join('')+
     '<div class="kv total"><span>Итого за '+MON[+m.mk.slice(5)-1].toLowerCase()+'</span><b>'+fmt(m.total)+'</b></div>'+
-    (m.left&&m.n-m.paid>1&&m.mk<=mkOf(t)?'<button class="link" data-act="ln-all" data-val="'+m.mk+'">Уже всё оплачено — отметить все</button>':'')+
-    '<p class="small">Нажмите ✓, когда оплатите. Точную сумму перед оплатой сверьте в приложении банка.</p></div>';
+    (P1&&P1.mk===m.mk&&P1.all?lnPayBox(m):m.left&&m.n-m.paid>1&&m.mk<=mkOf(t)?'<button class="link" data-act="ln-all" data-val="'+m.mk+'">Уже всё оплачено — отметить все</button>':'')+
+    '<p class="small">Нажмите ✓, когда оплатите, — можно сразу записать платёж в расходы. Точную сумму перед оплатой сверьте в приложении банка.</p></div>';
+}
+/* подтверждение оплаты: записать платёж в расходы или только отметить (версия 17.10) */
+function lnTxId(l,mk){return 'ln:'+l.id+':'+mk}
+function lnFindCat(){var c=D.cats.filter(function(c){return c.type==='exp'&&!c.archived&&/кредит|рассрочк|займ|заём|долг/i.test(splitName(c.name).label)});return c.length?c[0].id:null}
+function lnCatSel(def){
+  var o='',ex=tops('exp');ex.forEach(function(c){o+='<option value="'+c.id+'"'+(c.id===def?' selected':'')+'>'+esc(splitName(c.name).label)+'</option>';
+    D.cats.filter(function(s){return s.parent===c.id&&!s.archived}).sort(function(a,b){return a.order-b.order}).forEach(function(s){o+='<option value="'+s.id+'"'+(s.id===def?' selected':'')+'>— '+esc(splitName(s.name).label)+'</option>'})});
+  if(!lnFindCat())o='<option value="__new"'+(def==='__new'?' selected':'')+'>+ Кредиты (новая)</option>'+o;
+  return '<select class="in" data-k="lp-cat" style="width:200px;text-align:left">'+o+'</select>';
+}
+function lnPayBox(m){
+  var P=UI.lnPay,its=m.items.filter(function(x){return P.ids.indexOf(x.l.id)>=0&&x.st==='due'});if(!its.length)return '';
+  var one=its.length===1?its[0]:null,sum=its.reduce(function(a,x){return a+x.sum},0);
+  var dc=(one&&one.l.cat&&C.cat[one.l.cat]&&one.l.cat)||(D.loans.filter(function(l){return l.cat&&C.cat[l.cat]})[0]||{}).cat||lnFindCat()||'__new',cat=draft('lp-cat',dc);
+  var inl=cat!=='__new'&&counts(cat);
+  return '<div class="lnpay"><b>'+(one?'Оплатили '+esc(one.l.name)+'?':'Отметить '+its.length+' '+plural(its.length,'платёж','платежа','платежей')+' на '+fmt(sum)+' оплаченными?')+'</b>'+
+    (one?'<div class="row"><span>Сумма</span><input class="in" data-k="lp-sum" data-money inputmode="numeric" value="'+money('lp-sum',one.sum)+'" style="width:140px"></div>':'')+
+    '<div class="row"><span>Дата</span><input class="in" type="date" data-k="lp-date" value="'+esc(draft('lp-date',today()))+'"></div>'+
+    '<div class="row"><span>Категория</span>'+lnCatSel(cat)+'</div>'+
+    (inl?'<p class="small warnc" style="margin:6px 0 0">Эта категория в лимите — платёж уменьшит остатки лимита.</p>':cat==='__new'?'<p class="small" style="margin:6px 0 0">Создастся категория «Кредиты» — не в лимите, дневной лимит не уменьшится.</p>':'')+
+    '<button class="btn block mt" data-act="ln-pay-go" data-val="tx">Записать в расходы'+(one?'':' · '+its.length)+'</button>'+
+    '<div class="between mt" style="gap:8px"><button class="btn ghost" style="flex:1" data-act="ln-pay-go" data-val="mark">Только отметить</button><button class="btn ghost" style="flex:1" data-act="ln-pay-x">Отмена</button></div></div>';
+}
+function lnPayGo(mode){
+  var P=UI.lnPay;if(!P)return;var m=lnMonth(P.mk),its=m.items.filter(function(x){return P.ids.indexOf(x.l.id)>=0&&x.st==='due'}),n=0;
+  if(mode==='tx'){
+    var one=its.length===1,amt=one?+digits(draft('lp-sum',its[0].sum)):0,date=draft('lp-date',today()),cat=draft('lp-cat',null);
+    if(!isDate(date)){toast('Проверьте дату');return}if(one&&!(amt>0)){toast('Введите сумму');return}
+    if(!cat){var o=its[0].l.cat;cat=(o&&C.cat[o]&&o)||(D.loans.filter(function(l){return l.cat&&C.cat[l.cat]})[0]||{}).cat||lnFindCat()||'__new'}
+    if(cat==='__new'){var mx=D.cats.reduce(function(a,c){return Math.max(a,c.order||0)},0);var nc={id:newId(),name:'Кредиты',type:'exp',parent:null,order:mx+1,archived:false,nl:true};D.cats.push(nc);cat=nc.id}
+    its.forEach(function(x){var id=lnTxId(x.l,P.mk);if(!D.tx.some(function(t){return t.id===id})){D.tx.push({id:id,type:'exp',date:date,amount:one?amt:x.sum,cat:cat,note:x.l.name,memo:'Кредит за '+mLabel(P.mk).toLowerCase(),t:Date.now()+n});n++}x.l.cat=cat});
+  }
+  its.forEach(function(x){x.l.paid=Object.assign({},x.l.paid||{});x.l.paid[P.mk]=1});
+  ['lp-sum','lp-date','lp-cat'].forEach(function(k){delete UI.d[k]});UI.lnPay=null;rebuild();persist();
+  var left=lnMonth(P.mk).left;toast((n?'Записано в расходы: '+fmt(its.reduce(function(a,x){return a+(its.length===1?amt:x.sum)},0)):'Отмечено оплаченным')+(left?' · осталось '+fmt(left):''));
 }
 function lnBars(sel){
   var cm=mkOf(today()),ms=[],mx=1;for(var i=0;i<12;i++){var mk=addMonths(cm,i),m=lnMonth(mk);ms.push(m);mx=Math.max(mx,m.total)}
@@ -2597,8 +2632,12 @@ var A={
   'ln-nav':function(el){UI.lm=addMonths(UI.lm||lnDefMonth(),+el.dataset.val)},
   'ln-m':function(el){UI.lm=el.dataset.val},
   'ln-paid':function(el){var l=D.loans.filter(function(x){return x.id===el.dataset.id})[0],mk=el.dataset.val;if(!l)return;
-    l.paid=Object.assign({},l.paid||{});var was=lnSt(l,mk)!=='due';l.paid[mk]=was?0:1;persist();
-    if(!was){var m=lnMonth(mk);toast(m.left?'Оплачено · осталось '+fmt(m.left):'Всё за '+MON[+mk.slice(5)-1].toLowerCase()+' оплачено')}},
+    ['lp-sum','lp-date','lp-cat'].forEach(function(k){delete UI.d[k]});
+    if(lnSt(l,mk)==='due'){UI.lnPay=UI.lnPay&&!UI.lnPay.all&&UI.lnPay.ids[0]===l.id&&UI.lnPay.mk===mk?null:{mk:mk,ids:[l.id]};return}
+    l.paid=Object.assign({},l.paid||{});l.paid[mk]=0;var tid=lnTxId(l,mk),had=D.tx.some(function(t){return t.id===tid});
+    if(had){D.tx=D.tx.filter(function(t){return t.id!==tid});rebuild()}persist();toast(had?'Отметка снята, расход удалён':'Отметка снята')},
+  'ln-pay-go':function(el){lnPayGo(el.dataset.val)},
+  'ln-pay-x':function(){UI.lnPay=null;['lp-sum','lp-date','lp-cat'].forEach(function(k){delete UI.d[k]})},
   'ln-open':function(el){UI.lnOpen=UI.lnOpen===el.dataset.id?null:el.dataset.id;UI.lnDel=null},
   'ln-save':function(el){var id=el.dataset.id,l=D.loans.filter(function(x){return x.id===id})[0];if(!l)return;
     var n=String(draft('ln-name-'+id,l.name)).trim(),d=+draft('ln-day-'+id,l.day);
@@ -2608,7 +2647,7 @@ var A={
     D.loans=D.loans.filter(function(x){return x.id!==id});UI.lnDel=null;UI.lnOpen=null;persist();toast('Кредит удалён')},
   'ln-imp':function(){if(!UI.katm)return;var n=UI.katm.loans.length;lnApplyImport(UI.katm);UI.katm=null;UI.lm=null;persist();toast('Загружено: '+n+' '+plural(n,'кредит','кредита','кредитов'));window.scrollTo(0,0)},
   'ln-imp-x':function(){UI.katm=null},
-  'ln-all':function(el){var mk=el.dataset.val;lnMonth(mk).items.forEach(function(x){if(x.st==='due'){x.l.paid=Object.assign({},x.l.paid||{});x.l.paid[mk]=1}});UI.lm=null;persist();toast('Отмечено: '+MON[+mk.slice(5)-1].toLowerCase()+' оплачен')},
+  'ln-all':function(el){var mk=el.dataset.val;['lp-sum','lp-date','lp-cat'].forEach(function(k){delete UI.d[k]});UI.lnPay={mk:mk,all:true,ids:lnMonth(mk).items.filter(function(x){return x.st==='due'}).map(function(x){return x.l.id})}},
   'ln-man':function(){UI.lnMan=!UI.lnMan},
   'ln-man-add':function(){var n=String(draft('lm-name','')).trim(),a=+digits(draft('lm-sum','')),d=+draft('lm-day',1),f=draft('lm-from',mkOf(today())),t=draft('lm-to',addMonths(mkOf(today()),11));
     if(!n){toast('Введите название');return}if(!(a>0)){toast('Введите платёж');return}if(!/^\d{4}-\d\d$/.test(f)||!/^\d{4}-\d\d$/.test(t)||t<f){toast('Проверьте месяцы');return}
@@ -2736,6 +2775,7 @@ document.addEventListener('change',function(e){
   if(el.dataset&&el.dataset.rp&&isDate(el.value)){if(el.dataset.rp==='from')UI.rFrom=el.value;else UI.rTo=el.value;render();return}
   if(el.dataset&&el.dataset.file&&el.files&&el.files[0]){handleFile(el.dataset.file,el.files[0]);el.value=''}
   if(el.dataset&&el.dataset.pu){PU[el.dataset.pu]=+el.value;puSave();puUpdSoon();render()}
+  if(el.dataset&&el.dataset.k==='lp-cat'){UI.d['lp-cat']=el.value;render()}
 });
 document.addEventListener('focusin',function(e){var m=e.target.dataset&&e.target.dataset.mode;if(m){UI.d['lim-mode']=m;document.querySelectorAll('.opt').forEach(function(o){o.classList.toggle('on',o.dataset.opt===m)})}});
 document.addEventListener('keydown',function(e){if(e.key==='Enter'&&UI.lock){if(e.target.dataset.k==='rec-in')recCheck();else if(e.target.dataset.k==='rec2')recSave()}});
