@@ -1,7 +1,7 @@
 /* Мой бюджет — учёт доходов/расходов + дневной лимит. Данные хранятся только на этом устройстве. */
 (function(){
 'use strict';
-var APP_VERSION='17.11'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
+var APP_VERSION='17.12'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
 /* сравнение версий вида 15, 17.1, 17.17.1: <0, 0, >0 */
 /* версия для компьютера: окно шире 1024 px — боковое меню, две колонки, окна по центру, клавиатура */
 var DESK=false,TOUCH=!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches);
@@ -710,6 +710,8 @@ function viewWelcome(){
 }
 
 /* ================= operations ================= */
+/* версия 17.12: под «Итого» в «Операциях» — мелко серым, сколько сейчас в инвестициях (запас, «Не расходы») */
+function invLine(){var v=reserve().inv;return v>0?'<em class="invl" data-tip="В инвестициях">'+fmt(v)+'</em>':''}
 function viewOps(){
   if(UI.search!==null)return viewSearch();
   var h='<div class="topbar"><h1>Операции</h1><div class="tbtns"><button class="pill" data-act="paste-rc">'+svgI('receipt')+'<span>Чек</span></button><button class="icon solid" data-act="search" aria-label="Поиск">'+I.search+'</button></div></div>';
@@ -719,7 +721,7 @@ function viewOps(){
   var r=mRange(UI.month),list=txIn(r.from,r.to),inc=0,exp=0;
   list.forEach(function(t){if(isInc(t))inc+=t.amount;else if(isExp(t))exp+=t.amount});
   h+='<div class="navp"><button class="icon" data-act="month" data-val="-1" aria-label="Назад">'+I.l+'</button><div class="ttl"><b>'+mTitle(UI.month)+'</b></div><button class="icon" data-act="month" data-val="1" aria-label="Вперёд">'+I.r+'</button></div>';
-  h+='<div class="sumrow"><div><span>Доход</span><b class="pos">'+fmt(inc)+'</b></div><div><span>Расход</span><b>'+fmt(exp)+'</b></div><div><span>Итого</span><b class="'+cls(inc-exp)+'">'+fmtS(inc-exp)+'</b></div></div>';
+  h+='<div class="sumrow"><div><span>Доход</span><b class="pos">'+fmt(inc)+'</b></div><div><span>Расход</span><b>'+fmt(exp)+'</b></div><div><span>Итого</span><b class="'+cls(inc-exp)+'">'+fmtS(inc-exp)+'</b>'+invLine()+'</div></div>';
   if(UI.ov==='cal')return opsWrap(h+viewCal(r),r);
   var dates=Object.keys(C.byDate).filter(function(d){return d>=r.from&&d<=r.to}).sort().reverse();
   if(!dates.length)h+='<div class="empty">В этом месяце операций нет</div>';
@@ -761,7 +763,7 @@ function viewCal(r){
 function viewMonths(){
   var y=UI.year,t=today(),h='<div class="navp"><button class="icon" data-act="year" data-val="-1" aria-label="Назад">'+I.l+'</button><div class="ttl"><b>'+y+'</b></div><button class="icon" data-act="year" data-val="1" aria-label="Вперёд">'+I.r+'</button></div>';
   var ti=sumIn(y+'-01-01',y+'-12-31','inc'),te=sumIn(y+'-01-01',y+'-12-31','exp');
-  h+='<div class="sumrow"><div><span>Доход</span><b class="pos">'+fmt(ti)+'</b></div><div><span>Расход</span><b>'+fmt(te)+'</b></div><div><span>Итого</span><b class="'+cls(ti-te)+'">'+fmtS(ti-te)+'</b></div></div>';
+  h+='<div class="sumrow"><div><span>Доход</span><b class="pos">'+fmt(ti)+'</b></div><div><span>Расход</span><b>'+fmt(te)+'</b></div><div><span>Итого</span><b class="'+cls(ti-te)+'">'+fmtS(ti-te)+'</b>'+invLine()+'</div></div>';
   var rows='';
   for(var m=12;m>=1;m--){var mk=y+'-'+pad(m);if(mk>mkOf(t))continue;var r=mRange(mk),inc=sumIn(r.from,r.to,'inc'),exp=sumIn(r.from,r.to,'exp');
     rows+='<div class="mrow" data-act="open-month" data-val="'+mk+'"><div class="mn">'+MON[m-1]+'</div><div class="mv"><span class="pos">'+(inc?'+'+fmt(inc):'—')+'</span><span>'+(exp?'−'+fmt(exp):'—')+'</span></div><div class="mv" style="min-width:96px"><span class="'+cls(inc-exp)+'">'+(inc||exp?fmtS(inc-exp):'')+'</span></div></div>'}
