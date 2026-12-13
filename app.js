@@ -711,7 +711,7 @@ function viewWelcome(){
 
 /* ================= operations ================= */
 /* версия 17.12: под «Итого» в «Операциях» — мелко серым, сколько сейчас в инвестициях (запас, «Не расходы») */
-function invLine(){var v=reserve().inv;return v>0?'<em class="invl">в инвестициях '+fmt(v)+'</em>':''}
+function invLine(){var v=reserve().inv;return v>0?'<em class="invl" data-tip="В инвестициях">'+fmt(v)+'</em>':''}
 function viewOps(){
   if(UI.search!==null)return viewSearch();
   var h='<div class="topbar"><h1>Операции</h1><div class="tbtns"><button class="pill" data-act="paste-rc">'+svgI('receipt')+'<span>Чек</span></button><button class="icon solid" data-act="search" aria-label="Поиск">'+I.search+'</button></div></div>';
