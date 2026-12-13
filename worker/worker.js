@@ -14,6 +14,8 @@
 //   GET  /sync     — зашифрованные данные {v, blob} (сервер их прочитать не может: ключ только на устройствах)
 //   POST /sync     — {base, blob}: сохранить, если base совпадает с текущей версией, иначе 409 {v}; {force:true} — перезаписать
 //   POST /sync/clear — удалить данные синхронизации
+//   /ns/<имя>/sync, /ns/<имя>/sync/ver, /ns/<имя>/sync/clear — то же для другого приложения (например, «Идеала»),
+//                    данные отдельно: KV <имя>:sync:ver, <имя>:sync:data
 //   GET  /push/key   — открытый ключ VAPID для подписки на уведомления (пара ключей создаётся при первом запросе, KV cfg:vapid)
 //   POST /push/sub   — подписка устройства {id, sub, tz, daily, dh, weekly, wd, wh, site} (KV push:subs)
 //   POST /push/unsub — {id}: отписать устройство
@@ -147,6 +149,9 @@ export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(req.url);
+    // синхронизация других приложений того же владельца: /ns/ideal/sync… → свои ключи KV ideal:sync:…
+    const nsm = url.pathname.match(/^\/ns\/([a-z][a-z0-9]{0,15})(\/sync(?:\/ver|\/clear)?)$/);
+    const path = nsm ? nsm[2] : url.pathname, ns = nsm ? nsm[1] + ':' : '';
     const key = req.headers.get('X-Key') || url.searchParams.get('key') || '';
     let real = env.KEY || await env.QUEUE.get('cfg:key');
     if (!real && key.length >= 16) { await env.QUEUE.put('cfg:key', key); real = key; }
@@ -189,26 +194,26 @@ export default {
       sum.pend = { n: fresh.length, sum: fresh.reduce((s, it) => s + a(it), 0), items: fresh.map(it => ({ t: it.t, a: a(it) })) };
       return json(sum);
     }
-    if (url.pathname === '/sync/ver' && req.method === 'GET') return json({ v: +(await env.QUEUE.get('sync:ver')) || 0 });
-    if (url.pathname === '/sync' && req.method === 'GET') {
-      const d = await env.QUEUE.get('sync:data', 'json');
+    if (path === '/sync/ver' && req.method === 'GET') return json({ v: +(await env.QUEUE.get(ns + 'sync:ver')) || 0 });
+    if (path === '/sync' && req.method === 'GET') {
+      const d = await env.QUEUE.get(ns + 'sync:data', 'json');
       return json(d || { v: 0, blob: null });
     }
-    if (url.pathname === '/sync' && req.method === 'POST') {
+    if (path === '/sync' && req.method === 'POST') {
       const text = await req.text();
       if (text.length > 20e6) return json({ error: 'too big' }, 413);
       let b; try { b = JSON.parse(text); } catch { return json({ error: 'json' }, 400); }
       if (typeof b.blob !== 'string' || !b.blob) return json({ error: 'blob' }, 400);
-      const cur = +(await env.QUEUE.get('sync:ver')) || 0;
+      const cur = +(await env.QUEUE.get(ns + 'sync:ver')) || 0;
       if (!b.force && +b.base !== cur) return json({ error: 'conflict', v: cur }, 409);
       const v = cur + 1;
-      await env.QUEUE.put('sync:data', JSON.stringify({ v, blob: b.blob, t: Date.now() }));
-      await env.QUEUE.put('sync:ver', String(v));
+      await env.QUEUE.put(ns + 'sync:data', JSON.stringify({ v, blob: b.blob, t: Date.now() }));
+      await env.QUEUE.put(ns + 'sync:ver', String(v));
       return json({ ok: true, v });
     }
-    if (url.pathname === '/sync/clear' && req.method === 'POST') {
-      await env.QUEUE.delete('sync:data');
-      await env.QUEUE.put('sync:ver', String((+(await env.QUEUE.get('sync:ver')) || 0) + 1));
+    if (path === '/sync/clear' && req.method === 'POST') {
+      await env.QUEUE.delete(ns + 'sync:data');
+      await env.QUEUE.put(ns + 'sync:ver', String((+(await env.QUEUE.get(ns + 'sync:ver')) || 0) + 1));
       return json({ ok: true });
     }
     if (url.pathname === '/push/key' && req.method === 'GET') return json({ key: (await vapid(env)).pub });
