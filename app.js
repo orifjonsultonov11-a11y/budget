@@ -1,7 +1,7 @@
 /* Мой бюджет — учёт доходов/расходов + дневной лимит. Данные хранятся только на этом устройстве. */
 (function(){
 'use strict';
-var APP_VERSION='17.13'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
+var APP_VERSION='17.14'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
 /* сравнение версий вида 15, 17.1, 17.17.1: <0, 0, >0 */
 /* версия для компьютера: окно шире 1024 px — боковое меню, две колонки, окна по центру, клавиатура */
 var DESK=false,TOUCH=!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches);
@@ -713,13 +713,14 @@ function viewWelcome(){
 /* версия 17.12: под «Итого» в «Операциях» — мелко серым, сколько сейчас в инвестициях (запас, «Не расходы») */
 /* версия 17.13: вложено за этот месяц (операции расходов в категориях «Не расходы»), каждый месяц отдельно */
 function invIn(from,to){var s=0;D.tx.forEach(function(t){if(t.type==='exp'&&t.date>=from&&t.date<=to&&isNX(t.cat))s+=t.amount});return s}
-function invLine(from,to){var v=invIn(from,to);return v>0?'<em class="invl" data-tip="Вложено в инвестиции за месяц">'+fmt(v)+'</em>':''}
+function invLine(from,to,w){var v=invIn(from,to);return v>0?'<em class="invl" data-tip="Вложено в инвестиции за '+(w||'месяц')+'">'+fmt(v)+'</em>':''}
 function viewOps(){
   if(UI.search!==null)return viewSearch();
   var h='<div class="topbar"><h1>Операции</h1><div class="tbtns"><button class="pill" data-act="paste-rc">'+svgI('receipt')+'<span>Чек</span></button><button class="icon solid" data-act="search" aria-label="Поиск">'+I.search+'</button></div></div>';
-  h+='<div class="seg">'+seg('ov','days','По дням',UI.ov)+seg('ov','cal','Календарь',UI.ov)+seg('ov','months','По месяцам',UI.ov)+'</div>';
+  h+='<div class="seg ops4">'+seg('ov','days','По дням',UI.ov)+seg('ov','per','Период',UI.ov)+seg('ov','cal','Календарь',UI.ov)+seg('ov','months','По месяцам',UI.ov)+'</div>';
   if(D.inbox.length)h+=viewInbox();
   if(UI.ov==='months')return wrap(h+viewMonths());
+  if(UI.ov==='per')return viewPer(h);
   var r=mRange(UI.month),list=txIn(r.from,r.to),inc=0,exp=0;
   list.forEach(function(t){if(isInc(t))inc+=t.amount;else if(isExp(t))exp+=t.amount});
   h+='<div class="navp"><button class="icon" data-act="month" data-val="-1" aria-label="Назад">'+I.l+'</button><div class="ttl"><b>'+mTitle(UI.month)+'</b></div><button class="icon" data-act="month" data-val="1" aria-label="Вперёд">'+I.r+'</button></div>';
@@ -727,6 +728,24 @@ function viewOps(){
   if(UI.ov==='cal')return opsWrap(h+viewCal(r),r);
   var dates=Object.keys(C.byDate).filter(function(d){return d>=r.from&&d<=r.to}).sort().reverse();
   if(!dates.length)h+='<div class="empty">В этом месяце операций нет</div>';
+  dates.forEach(function(d){h+=dayGroup(d,C.byDate[d])});
+  return opsWrap(h,r);
+}
+/* версия 17.14: «Период» — операции с 12-го по 12-е (как период лимита; без лимита — месяц с N-го числа, по умолчанию 12-го) */
+function perRangeAt(d){
+  if(D.limit){var all=compute();for(var i=0;i<all.length;i++)if(all[i].start<=d&&d<=all[i].end)return{from:all[i].start,to:all[i].end}}
+  var sd=(D.limit&&D.limit.startDay)||12,mk=+d.slice(8)>=sd?mkOf(d):addMonths(mkOf(d),-1),st=function(m){var a=m.split('-').map(Number);return m+'-'+pad(Math.min(sd,dim(a[0],a[1])))};
+  var from=st(mk),nx=st(addMonths(mk,1));if(d<from){mk=addMonths(mk,-1);nx=from;from=st(mk)}
+  return{from:from,to:addDays(nx,-1)};
+}
+function viewPer(h){
+  var t=today(),r=perRangeAt(UI.perAt||t),cur=r.from<=t&&t<=r.to,list=txIn(r.from,r.to),inc=0,exp=0;
+  list.forEach(function(x){if(isInc(x))inc+=x.amount;else if(isExp(x))exp+=x.amount});
+  var n=diff(r.from,r.to)+1,yr=r.to.slice(0,4)!==t.slice(0,4)||r.from.slice(0,4)!==r.to.slice(0,4)?' '+r.to.slice(0,4):'';
+  h+='<div class="navp"><button class="icon" data-act="per-nav" data-val="-1" aria-label="Прошлый период">'+I.l+'</button><div class="ttl"><b>'+shortDate(r.from)+' – '+shortDate(r.to)+yr+'</b><span>'+(cur?'день '+(diff(r.from,t)+1)+' из '+n:n+' '+plural(n,'день','дня','дней'))+'</span></div><button class="icon" data-act="per-nav" data-val="1" '+(r.to>=t?'disabled':'')+' aria-label="Следующий период">'+I.r+'</button></div>';
+  h+='<div class="sumrow"><div><span>Доход</span><b class="pos">'+fmt(inc)+'</b></div><div><span>Расход</span><b>'+fmt(exp)+'</b></div><div><span>Итого</span><b class="'+cls(inc-exp)+'">'+fmtS(inc-exp)+'</b>'+invLine(r.from,r.to,'период')+'</div></div>';
+  var dates=Object.keys(C.byDate).filter(function(d){return d>=r.from&&d<=r.to}).sort().reverse();
+  if(!dates.length)h+='<div class="empty">В этом периоде операций нет</div>';
   dates.forEach(function(d){h+=dayGroup(d,C.byDate[d])});
   return opsWrap(h,r);
 }
@@ -741,7 +760,7 @@ function opsSide(r){
     h+='<div class="card" data-act="tab" data-val="limit" style="cursor:pointer"><div class="label">'+(left<0?'Перерасход сегодня':'Можно потратить сегодня')+'</div><div class="big '+(left<0?'neg':'')+'" style="font-size:34px">'+fmt(left)+'<small>сум</small></div>'+
       kv('Лимит дня',fmt(row.lim))+kv(row.carry<0?'Недостаток':'Остатки',fmtS(row.carry),cls(row.carry))+kv('Потрачено сегодня',fmt(row.spent||0))+'</div>'}
   var m=byTop(txIn(r.from,r.to,'exp')),ids=Object.keys(m).sort(function(a,b){return m[b]-m[a]}),tot=ids.reduce(function(a,k){return a+m[k]},0);
-  if(ids.length)h+='<div class="card"><h3>Расходы · '+esc(mTitle(UI.month).toLowerCase())+'</h3><div class="mt">'+ids.slice(0,10).map(function(id){var c=C.cat[id];
+  if(ids.length)h+='<div class="card"><h3>Расходы · '+esc(UI.ov==='per'?range({start:r.from,end:r.to}):mTitle(UI.month).toLowerCase())+'</h3><div class="mt">'+ids.slice(0,10).map(function(id){var c=C.cat[id];
     return '<div class="trow" data-act="ops-scat" data-val="'+id+'" style="cursor:pointer"><div class="tn"><b>'+esc(c?splitName(c.name).label:'Без категории')+'</b><div class="hbar"><i style="width:'+(m[id]/m[ids[0]]*100).toFixed(1)+'%;background:'+colorOf(id)+'"></i></div></div><div class="tv">'+fmt(m[id])+'<span class="muted">'+Math.round(m[id]/tot*100)+'%</span></div></div>'}).join('')+'</div></div>';
   return h;
 }
@@ -2484,6 +2503,7 @@ var A={
   tab:function(el){UI.tab=el.dataset.val;UI.sheet=null;UI.resetArm=false;UI.setView=null;UI.search=null;window.scrollTo(0,0)},
   ov:function(el){UI.ov=el.dataset.val},
   month:function(el){UI.month=addMonths(UI.month,+el.dataset.val);UI.calSel=null},
+  'per-nav':function(el){var t=today(),r=perRangeAt(UI.perAt||t),d=+el.dataset.val<0?addDays(r.from,-1):addDays(r.to,1);if(d>t)return;UI.perAt=perRangeAt(d).from<=t&&t<=perRangeAt(d).to?null:d},
   year:function(el){UI.year+=+el.dataset.val},
   'open-month':function(el){UI.month=el.dataset.val;UI.ov='days';window.scrollTo(0,0)},
   'cal-day':function(el){UI.calSel=el.dataset.date},
@@ -2815,7 +2835,7 @@ document.addEventListener('keydown',function(e){
   if(k==='n'||k==='N'||k==='т'||k==='Т'||k==='+'){e.preventDefault();A.add({dataset:{}});renderOv();return}
   if(k==='/'||k==='.'){e.preventDefault();UI.tab='ops';UI.setView=null;A.search();render();return}
   if((k==='ArrowLeft'||k==='ArrowRight')&&UI.tab==='reports'){A['rp-nav']({dataset:{val:k==='ArrowLeft'?-1:1}});render();return}
-  if((k==='ArrowLeft'||k==='ArrowRight')&&(UI.tab==='ops'||UI.tab==='stats')){var n=k==='ArrowLeft'?-1:1;if(UI.tab==='ops'){if(UI.ov==='months')UI.year+=n;else A.month({dataset:{val:n}})}else A.snav({dataset:{val:n}});render()}
+  if((k==='ArrowLeft'||k==='ArrowRight')&&(UI.tab==='ops'||UI.tab==='stats')){var n=k==='ArrowLeft'?-1:1;if(UI.tab==='ops'){if(UI.ov==='months')UI.year+=n;else if(UI.ov==='per')A['per-nav']({dataset:{val:n}});else A.month({dataset:{val:n}})}else A.snav({dataset:{val:n}});render()}
 });
 /* Ctrl+V вне полей ввода — вставить чек */
 document.addEventListener('paste',function(e){
