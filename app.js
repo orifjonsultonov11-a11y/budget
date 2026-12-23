@@ -1,7 +1,7 @@
 /* Мой бюджет — учёт доходов/расходов + дневной лимит. Данные хранятся только на этом устройстве. */
 (function(){
 'use strict';
-var APP_VERSION='17.15'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
+var APP_VERSION='17.16'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
 /* сравнение версий вида 15, 17.1, 17.17.1: <0, 0, >0 */
 /* версия для компьютера: окно шире 1024 px — боковое меню, две колонки, окна по центру, клавиатура */
 var DESK=false,TOUCH=!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches);
@@ -67,7 +67,7 @@ function normalize(d){
   d=d||emptyData();
   d.v=2;d.cats=Array.isArray(d.cats)?d.cats:[];d.tx=Array.isArray(d.tx)?d.tx:[];d.zero=d.zero||{};
   if(d.limit&&(!Array.isArray(d.limit.periods)||!d.limit.periods.length))d.limit=null;
-  d.inbox=Array.isArray(d.inbox)?d.inbox:[];d.loans=Array.isArray(d.loans)?d.loans:[];d.goals=Array.isArray(d.goals)?d.goals:[];d.mcat=d.mcat||{};d.mname=d.mname||{};d.mmemo=d.mmemo||{};d.apSeen=Array.isArray(d.apSeen)?d.apSeen:[];d.rcSeen=Array.isArray(d.rcSeen)?d.rcSeen:[];
+  d.inbox=Array.isArray(d.inbox)?d.inbox:[];d.loans=Array.isArray(d.loans)?d.loans:[];d.goals=Array.isArray(d.goals)?d.goals:[];d.mcat=d.mcat||{};d.mname=d.mname||{};d.mmemo=d.mmemo||{};d.assets=Array.isArray(d.assets)?d.assets:[];d.nw=d.nw&&typeof d.nw==='object'?d.nw:{};d.aset=d.aset||{};d.apSeen=Array.isArray(d.apSeen)?d.apSeen:[];d.rcSeen=Array.isArray(d.rcSeen)?d.rcSeen:[];
   d.del=d.del&&typeof d.del==='object'?d.del:{};d.mt=d.mt&&typeof d.mt==='object'?d.mt:{};d.ap=d.ap||{url:'',key:''};if(!d.ap.key)d.ap.key=randKey();
   return d;
 }
@@ -667,6 +667,8 @@ var I={
   del:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7z"/><path d="M12 9.5l5 5M17 9.5l-5 5"/></svg>',
   down:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg>',
   back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg>',
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  assets:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18L12 4z"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/></svg>',
   check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 };
 
@@ -678,9 +680,9 @@ function kv(label,value,c,extra){return '<div class="kv'+(extra?' '+extra:'')+'"
 function tabbar(){
   function b(t,icon,label){return '<button data-act="tab" data-val="'+t+'" class="'+(UI.tab===t||!DESK&&t==='stats'&&UI.tab==='reports'?'on':'')+'">'+icon+label+'</button>'}
   if(DESK)return '<nav class="tabbar"><div class="brand"><img src="icon-192.png" alt="">Мой бюджет</div><button class="sidebtn" data-act="add" title="Новая операция (N)">+ Новая операция</button><button class="sidebtn ghost" data-act="paste-rc" title="Вставить чек из буфера (Ctrl+V)">'+svgI('receipt')+'<span>Вставить чек</span></button><div class="sidesep"></div>'+
-    b('ops',I.ops,'Операции'+(D&&D.inbox&&D.inbox.length?'<i class="dot"></i>':''))+b('stats',I.stats,'График')+b('reports',I.rep,'Отчёты')+b('limit',I.limit,'Лимит')+b('settings',I.set,'Настройки'+(UI.upd?'<i class="dot"></i>':''))+
+    b('ops',I.ops,'Операции'+(D&&D.inbox&&D.inbox.length?'<i class="dot"></i>':''))+b('stats',I.stats,'График')+b('reports',I.rep,'Отчёты')+b('assets',I.assets,'Активы')+b('limit',I.limit,'Лимит')+b('settings',I.set,'Настройки'+(UI.upd?'<i class="dot"></i>':''))+
     '<div class="sidehelp">N — новая операция<br>/ — поиск<br>← → — месяц<br>Ctrl+V — вставить чек<br>Esc — закрыть</div></nav>';
-  return '<nav class="tabbar">'+b('ops',I.ops,'Операции'+(D&&D.inbox&&D.inbox.length?'<i class="dot"></i>':''))+b('stats',I.stats,'График')+b('limit',I.limit,'Лимит')+b('settings',I.set,'Настройки'+(UI.upd?'<i class="dot"></i>':''))+'</nav>';
+  return '<nav class="tabbar">'+b('ops',I.ops,'Операции'+(D&&D.inbox&&D.inbox.length?'<i class="dot"></i>':''))+b('stats',I.stats,'График')+b('assets',I.assets,'Активы')+b('limit',I.limit,'Лимит')+b('settings',I.set,'Настройки'+(UI.upd?'<i class="dot"></i>':''))+'</nav>';
 }
 function txRow(t,opts){
   var title=t.note||catLabel(t.cat),sub=t.note?catLabel(t.cat):(t.memo||'');
@@ -1617,9 +1619,9 @@ var SY=null,SYB=false,syT=null,HS=null,MUTN=0,syTick=0;
 try{SY=JSON.parse(localStorage.getItem('budget-sync')||'null')}catch(e){}
 function sySave(){try{if(SY)localStorage.setItem('budget-sync',JSON.stringify(SY));else localStorage.removeItem('budget-sync')}catch(e){}}
 function syOn(){return !!(SY&&SY.ek&&D&&apBase()&&D.ap.key)}
-var SYM=['limit','zero','mcat','mname','mmemo'];
+var SYM=['limit','zero','mcat','mname','mmemo','nw','aset'];
 function recH(r){return JSON.stringify(r,function(k,v){return k==='u'?undefined:v})}
-function syColl(d){return [['t:',d.tx],['c:',d.cats],['g:',d.goals],['i:',d.inbox],['l:',d.loans]]}
+function syColl(d){return [['t:',d.tx],['c:',d.cats],['g:',d.goals],['i:',d.inbox],['l:',d.loans],['a:',d.assets]]}
 function apcH(d){return JSON.stringify([d.ap.url||'',d.ap.key||''])}
 function hsBuild(d){var h={};syColl(d).forEach(function(p){p[1].forEach(function(r){h[p[0]+r.id]=recH(r)})});SYM.forEach(function(k){h['m:'+k]=JSON.stringify(d[k]||null)});h['m:apc']=apcH(d);return h}
 /* отметить изменения с прошлого сохранения: u у изменённых записей, надгробия у удалённых, mt у настроек */
@@ -1632,14 +1634,14 @@ function stamp(){
   var old=now-400*864e5;Object.keys(D.del).forEach(function(k){if(D.del[k]<old)delete D.del[k]});
   return ch;
 }
-function syPayload(d){return{v:1,tx:d.tx,cats:d.cats,goals:d.goals,inbox:d.inbox,loans:d.loans,del:d.del||{},mt:d.mt||{},zero:d.zero,mcat:d.mcat,mname:d.mname,mmemo:d.mmemo,limit:d.limit,apc:{url:d.ap.url||'',key:d.ap.key||''},apSeen:d.apSeen,rcSeen:d.rcSeen,lastBackup:d.lastBackup||null,importedAt:d.importedAt||null}}
+function syPayload(d){return{v:1,tx:d.tx,cats:d.cats,goals:d.goals,inbox:d.inbox,loans:d.loans,assets:d.assets,nw:d.nw,aset:d.aset,del:d.del||{},mt:d.mt||{},zero:d.zero,mcat:d.mcat,mname:d.mname,mmemo:d.mmemo,limit:d.limit,apc:{url:d.ap.url||'',key:d.ap.key||''},apSeen:d.apSeen,rcSeen:d.rcSeen,lastBackup:d.lastBackup||null,importedAt:d.importedAt||null}}
 /* сравнение без учёта порядка ключей и записей */
 function stable(v){if(Array.isArray(v))return '['+v.map(stable).join(',')+']';if(v&&typeof v==='object')return '{'+Object.keys(v).sort().filter(function(k){return v[k]!==undefined}).map(function(k){return JSON.stringify(k)+':'+stable(v[k])}).join(',')+'}';return JSON.stringify(v===undefined?null:v)}
-function canon(p){var q={};Object.keys(p).forEach(function(k){q[k]=p[k]});['tx','cats','goals','inbox','loans'].forEach(function(k){q[k]=(p[k]||[]).slice().sort(function(a,b){return a.id<b.id?-1:a.id>b.id?1:0})});['apSeen','rcSeen'].forEach(function(k){q[k]=(p[k]||[]).slice().sort()});return stable(q)}
+function canon(p){var q={};Object.keys(p).forEach(function(k){q[k]=p[k]});['tx','cats','goals','inbox','loans','assets'].forEach(function(k){q[k]=(p[k]||[]).slice().sort(function(a,b){return a.id<b.id?-1:a.id>b.id?1:0})});['apSeen','rcSeen'].forEach(function(k){q[k]=(p[k]||[]).slice().sort()});return stable(q)}
 function syMerge(L,R){
   var M={},del={},mt={},lm=L.mt||{},rm=R.mt||{};Object.keys(L).forEach(function(k){M[k]=L[k]});
   [L.del||{},R.del||{}].forEach(function(o){Object.keys(o).forEach(function(k){if(!del[k]||o[k]>del[k])del[k]=o[k]})});M.del=del;
-  [['t:','tx'],['c:','cats'],['g:','goals'],['i:','inbox'],['l:','loans']].forEach(function(p){
+  [['t:','tx'],['c:','cats'],['g:','goals'],['i:','inbox'],['l:','loans'],['a:','assets']].forEach(function(p){
     var m={},order=[];(L[p[1]]||[]).forEach(function(r){m[r.id]=r;order.push(r.id)});
     (R[p[1]]||[]).forEach(function(r){var o=m[r.id];if(!o){m[r.id]=r;order.push(r.id);return}var a=o.u||0,b=r.u||0;if(b>a||(b===a&&recH(r)>recH(o)))m[r.id]=r});
     M[p[1]]=order.map(function(id){return m[id]}).filter(function(r){var d=del[p[0]+r.id];return !d||(r.u||0)>d});
@@ -1647,7 +1649,8 @@ function syMerge(L,R){
   Object.keys(lm).concat(Object.keys(rm)).forEach(function(k){mt[k]=Math.max(lm[k]||0,rm[k]||0)});M.mt=mt;
   var rNew=function(k){return (rm[k]||0)>(lm[k]||0)};
   if(rNew('limit'))M.limit=R.limit;
-  ['zero','mcat','mname','mmemo'].forEach(function(k){var a=L[k]||{},b=R[k]||{},o={};if(rNew(k)){Object.keys(a).forEach(function(x){o[x]=a[x]});Object.keys(b).forEach(function(x){o[x]=b[x]})}else{Object.keys(b).forEach(function(x){o[x]=b[x]});Object.keys(a).forEach(function(x){o[x]=a[x]})}M[k]=o});
+  M.aset=rNew('aset')?(R.aset||{}):(L.aset||{});
+  ['zero','mcat','mname','mmemo','nw'].forEach(function(k){var a=L[k]||{},b=R[k]||{},o={};if(rNew(k)){Object.keys(a).forEach(function(x){o[x]=a[x]});Object.keys(b).forEach(function(x){o[x]=b[x]})}else{Object.keys(b).forEach(function(x){o[x]=b[x]});Object.keys(a).forEach(function(x){o[x]=a[x]})}M[k]=o});
   if(rNew('apc')&&R.apc&&R.apc.url){M.ap={};Object.keys(L.ap||{}).forEach(function(x){M.ap[x]=L.ap[x]});M.ap.url=R.apc.url;M.ap.key=R.apc.key}
   ['apSeen','rcSeen'].forEach(function(k){var s={},o=[];(L[k]||[]).concat(R[k]||[]).forEach(function(x){if(!s[x]){s[x]=1;o.push(x)}});M[k]=o.slice(-500)});
   ['lastBackup','importedAt'].forEach(function(k){var a=L[k]||'',b=R[k]||'';M[k]=(a>b?a:b)||null});
@@ -2258,6 +2261,133 @@ function viewReserve(){
   });
   return wrap(h+'</div>');
 }
+/* ================= активы (версия 17.16) ================= */
+/* Чистый капитал = деньги (на руках по операциям + вписанные вручную) + инвестиции + золото, имущество, «мне должны» − кредиты и долги.
+   Курсы валют и золота — на устройстве (localStorage budget-fx), не в данных: ЦБ Узбекистана, запасной — открытый currency-api. */
+var FX=null,FXB=false;try{FX=JSON.parse(localStorage.getItem('budget-fx')||'null')}catch(e){}
+var AK=[['money','Деньги','banknote','--s3'],['inv','Инвестиции','trending-up','--s7'],['gold','Золото','coins','--s5'],['prop','Имущество','house','--s2'],['owed','Мне должны','hand-heart','--s4'],['debt','Я должен','receipt','--s1']];
+var AKP={money:'Наличные, депозит, карта…',inv:'Брокерский счёт, акции…',gold:'Слиток, украшения…',prop:'Машина, техника…',owed:'Кто должен',debt:'Кому должен'};
+var CURS=[['uzs','сум'],['usd','$'],['eur','€'],['rub','₽']];
+function akOf(k){return AK.filter(function(x){return x[0]===k})[0]||AK[0]}
+function fxSave(){try{localStorage.setItem('budget-fx',JSON.stringify(FX))}catch(e){}}
+function fxRate(c){return !c||c==='uzs'?1:(FX&&FX[c])||0}
+function fxGet(u){var o={cache:'no-store'};try{if(AbortSignal.timeout)o.signal=AbortSignal.timeout(8000)}catch(e){}return fetch(u,o).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})}
+function fxLoad(force,cb){
+  if(FXB||!navigator.onLine){if(cb)cb(false);return}
+  if(!force&&FX&&!FX.man&&Date.now()-(FX.at||0)<6*36e5){if(cb)cb(true);return}
+  FXB=true;var o={at:Date.now()};
+  fxGet('https://cbu.uz/ru/arkhiv-kursov-valyut/json/').then(function(a){
+    (a||[]).forEach(function(x){var c=String(x.Ccy||'').toLowerCase();if(c==='usd'||c==='eur'||c==='rub')o[c]=+x.Rate});
+    if(!(o.usd>0))throw new Error('no usd');var d=String(a[0].Date||'').split('.');o.d=d.length===3?d[2]+'-'+d[1]+'-'+d[0]:today();o.src='ЦБ Узбекистана';
+  }).catch(function(){o={at:o.at}}).then(function(){
+    return fxGet('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json').catch(function(){return fxGet('https://latest.currency-api.pages.dev/v1/currencies/usd.json')}).then(function(j){
+      var u=j&&j.usd||{};
+      if(!(o.usd>0)&&u.uzs>0){o.usd=u.uzs;if(u.eur>0)o.eur=u.uzs/u.eur;if(u.rub>0)o.rub=u.uzs/u.rub;o.d=isDate(j.date)?j.date:today();o.src='мировой рынок'}
+      if(u.xau>0&&u.uzs>0)o.g=u.uzs/u.xau/31.1035;
+    }).catch(function(){});
+  }).then(function(){
+    var ok=o.usd>0;if(ok){if(!o.g&&FX&&FX.g)o.g=FX.g;FX=o;fxSave()}
+    FXB=false;if(cb)cb(ok);
+    var ae=document.activeElement;if(UI.tab==='assets'&&!UI.editor&&!(ae&&/INPUT|SELECT|TEXTAREA/.test(ae.tagName)))render();
+  });
+}
+function asVal(a){return Math.round((+a.amount||0)*fxRate(a.kind==='gold'?'g':a.cur))}
+function asAmt(a){var v=+a.amount||0;if(a.kind==='gold')return String(Math.round(v*100)/100).replace('.',',')+' г';if(!a.cur||a.cur==='uzs')return fmt(v);return (a.cur==='usd'?'$':a.cur==='eur'?'€':'₽')+' '+fmt(v)}
+/* остаток долга по кредитам: основной долг неоплаченных месяцев с текущего */
+function loanDebt(){var cm=mkOf(today()),s=0;D.loans.forEach(function(l){Object.keys(l.sched||{}).forEach(function(k){if(k>=cm&&lnSt(l,k)==='due')s+=l.sched[k][0]||0})});return s}
+function loanDebtAfter(mk){var s=0;D.loans.forEach(function(l){Object.keys(l.sched||{}).forEach(function(k){if(k>mk)s+=l.sched[k][0]||0})});return s}
+function moneyAt(to){var inc=0,exp=0,out=0,back=0;D.tx.forEach(function(t){if(t.date>to)return;var x=isNX(t.cat);if(t.type==='inc'){if(x)back+=t.amount;else inc+=t.amount}else{if(x)out+=t.amount;else exp+=t.amount}});return{hand:inc-exp-(out-back),inv:Math.max(0,out-back)}}
+function nwCalc(){
+  var R=reserve(),by={},noHand=!!(D.aset&&D.aset.noHand),miss=false;AK.forEach(function(k){by[k[0]]=0});
+  D.assets.forEach(function(a){if(a.kind==='gold'?!fxRate('g'):a.cur&&a.cur!=='uzs'&&!fxRate(a.cur))miss=true;by[a.kind]=(by[a.kind]||0)+asVal(a)});
+  var hasInv=D.assets.some(function(a){return a.kind==='inv'}),money=(noHand?0:R.hand)+by.money,inv=hasInv?by.inv:R.inv,other=by.gold+by.prop+by.owed,loans=loanDebt(),debts=loans+by.debt,assets=money+inv+other;
+  return{R:R,by:by,noHand:noHand,hasInv:hasInv,money:money,inv:inv,other:other,loans:loans,debts:debts,assets:assets,net:assets-debts,miss:miss};
+}
+/* капитал по месяцам: запомненный (D.nw) или оценка — деньги по операциям на конец месяца, остальное как сейчас, кредиты — по графику */
+function nwSeries(N){
+  var cm=mkOf(today()),first=cm;D.tx.forEach(function(t){var m=t.date.slice(0,7);if(m<first)first=m});Object.keys(D.nw).forEach(function(m){if(m<first)first=m});
+  var ms=[],m=cm;for(var i=0;i<12&&m>=first;i++){ms.unshift(m);m=addMonths(m,-1)}
+  return ms.map(function(mk){
+    if(mk===cm)return{mk:mk,v:N.net};
+    if(D.nw[mk]!=null)return{mk:mk,v:D.nw[mk]};
+    var M=moneyAt(mRange(mk).to),v=(N.noHand?0:M.hand)+N.by.money+(N.hasInv?N.by.inv:M.inv)+N.other-N.by.debt-loanDebtAfter(mk);
+    return{mk:mk,v:v,est:true};
+  });
+}
+function nwBars(ser){
+  var W=340,H=160,L=40,Rp=4,T=10,B=22,n=ser.length,mx=0,mn=0;ser.forEach(function(s){if(s.v>mx)mx=s.v;if(s.v<mn)mn=s.v});
+  var top=mx>0?niceMax(mx):0,bot=mn<0?-niceMax(-mn):0;if(top===bot)top=1;
+  var y=function(v){return T+(H-T-B)*(top-v)/(top-bot)},gw=(W-L-Rp)/n,bw=Math.min(22,gw-6),g='';
+  [top,0,bot].filter(function(v,i,a){return a.indexOf(v)===i}).forEach(function(v){var yy=y(v);g+='<line x1="'+L+'" x2="'+(W-Rp)+'" y1="'+yy+'" y2="'+yy+'" stroke="var(--'+(v===0?'axis':'grid')+')" stroke-width="1"/><text x="'+(L-6)+'" y="'+(yy+3)+'" text-anchor="end">'+fmtK(v)+'</text>'});
+  ser.forEach(function(s,i){var gx=L+gw*i+gw/2,bx=gx-bw/2,y0=y(0),y1=y(s.v),a=Math.min(y0,y1),hh=Math.max(1,Math.abs(y1-y0));
+    g+='<rect x="'+bx+'" y="'+a+'" width="'+bw+'" height="'+hh+'" rx="'+Math.min(4,bw/2,hh/2)+'" fill="var(--'+(s.v<0?'neg':'s3')+')"'+(s.est?' opacity=".4"':'')+'/>';
+    if(n<=12||i%2===0)g+='<text x="'+gx+'" y="'+(H-6)+'" text-anchor="middle"'+(i===n-1?' style="fill:var(--text);font-weight:700"':'')+'>'+MONS[+s.mk.slice(5)-1]+'</text>';
+    g+='<rect x="'+(L+gw*i)+'" y="'+T+'" width="'+gw+'" height="'+(H-T-B)+'" fill="transparent" data-tip="'+esc(mLabel(s.mk)+': '+fmt(s.v)+' сум'+(s.est?' · оценка':''))+'"/>'});
+  return '<svg class="chart" viewBox="0 0 '+W+' '+H+'" role="img">'+g+'</svg>';
+}
+function asRow(a){var k=akOf(a.kind),v=asVal(a),fx=a.kind==='gold'||(a.cur&&a.cur!=='uzs');
+  return '<div class="crow" data-act="as-edit" data-id="'+esc(a.id)+'"><div class="cic" style="--cc:var('+k[3]+')">'+svgI(k[2])+'</div><div class="cnm">'+esc(a.name||k[1])+
+    '<small class="asub">'+(fx?esc(asAmt(a))+' · ':'')+'обновлено '+shortDate(a.at||today())+'</small></div><b class="'+(a.kind==='debt'?'neg':'')+'">'+(a.kind==='debt'?'−':'')+(fx&&!v?'нет курса':fmt(v))+'</b></div>'}
+function asForm(){
+  var F=UI.aForm,k=draft('ak','money'),gold=k==='gold',cur=draft('ac','uzs'),a=F.id&&D.assets.filter(function(x){return x.id===F.id})[0];
+  var h='<div class="card asform"><div class="between"><h3>'+(a?'Изменить':'Добавить')+'</h3><button class="btn sm ghost" data-act="as-cancel">Отмена</button></div>'+
+    '<div class="chips">'+AK.map(function(x){return '<button class="chip'+(k===x[0]?' on':'')+'" data-act="as-kind" data-val="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>'+
+    '<input class="in wide mt" data-k="an" placeholder="'+esc(AKP[k])+'" value="'+esc(draft('an',''))+'" autocomplete="off">'+
+    '<div class="row"><span>'+(gold?'Вес, грамм':k==='inv'?'Стоит сейчас':'Сумма')+'</span>'+(gold?'<input class="in" data-k="aa" inputmode="decimal" placeholder="10" value="'+esc(draft('aa',''))+'">':'<input class="in" data-k="aa" data-money inputmode="numeric" placeholder="0" value="'+money('aa')+'">')+'</div>';
+  if(!gold)h+='<div class="row"><span>Валюта</span><div class="seg mini">'+CURS.map(function(c){return '<button class="'+(cur===c[0]?'on':'')+'" data-act="as-cur" data-val="'+c[0]+'">'+c[1]+'</button>'}).join('')+'</div></div>';
+  var amt=gold?lnNum(draft('aa','')):+digits(draft('aa','')),r=fxRate(gold?'g':cur);
+  if((gold||cur!=='uzs')&&amt>0)h+='<p class="small">'+(r?'≈ '+fmt(amt*r)+' сум по курсу '+(gold?'золота ':'')+(FX&&FX.src?FX.src:''):'Нет курса — загрузится, когда будет интернет')+'</p>';
+  h+='<button class="btn block mt" data-act="as-save">Сохранить</button>';
+  if(a)h+='<button class="btn ghost block mt'+(UI.aDel?' danger':'')+'" data-act="as-del">'+(UI.aDel?'Точно удалить?':'Удалить')+'</button>';
+  return h+'</div>';
+}
+function viewAssets(){
+  if(!FX||Date.now()-(FX.at||0)>6*36e5)setTimeout(function(){fxLoad()},0);
+  var N=nwCalc(),R=N.R,cm=mkOf(today()),ser=nwSeries(N),prev=ser.length>1?ser[ser.length-2]:null,h='<div class="topbar"><h1>Активы</h1><div class="tbtns"><button class="icon solid" data-act="as-add" aria-label="Добавить">'+I.plus+'</button></div></div>';
+  if(!N.miss&&D.nw[cm]!==N.net){D.nw[cm]=N.net;setTimeout(persist,0)}
+  if(UI.aForm)h+=asForm();
+  /* главное число */
+  var parts=[['Деньги',Math.max(0,N.money),'--s3'],['Инвестиции',N.inv,'--s7'],['Золото',N.by.gold,'--s5'],['Имущество',N.by.prop,'--s2'],['Мне должны',N.by.owed,'--s4']].filter(function(p){return p[1]>0}),tot=parts.reduce(function(a,p){return a+p[1]},0)||1;
+  h+='<div class="card"><div class="label">Чистый капитал — всё, что есть, минус долги</div><div class="rbig'+(N.net<0?' neg':'')+'">'+fmt(N.net)+' <small>сум</small></div>';
+  if(prev){var df=N.net-prev.v;h+='<p class="small" style="margin-top:2px"><b class="'+(df>=0?'pos':'neg')+'">'+(df>=0?'↑ ':'↓ ')+fmtS(df)+'</b> за месяц'+(prev.est?' <span data-tip="Прошлый месяц — оценка по операциям">(оценка)</span>':'')+'</p>'}
+  if(parts.length>1)h+='<div class="split mt">'+parts.map(function(p){return '<i style="width:'+p[1]/tot*100+'%;background:var('+p[2]+')"></i>'}).join('')+'</div>'+legend(parts.map(function(p){return{name:p[0]+' '+Math.round(p[1]/tot*100)+'%',color:'var('+p[2]+')'}}));
+  h+='<div class="mt">'+kv('Всё, что есть',fmt(N.assets))+kv('Долги',N.debts?'−'+fmt(N.debts):'0',N.debts?'neg':'')+'</div>'+(N.miss?'<p class="small neg">Нет курса валют — часть активов не посчитана. Проверьте интернет.</p>':'')+'</div>';
+  var cards='';
+  /* деньги */
+  var mon=D.assets.filter(function(a){return a.kind==='money'});
+  cards+='<div class="card"><div class="between"><h3>Деньги</h3><button class="btn sm ghost" data-act="as-add" data-val="money">+ Добавить</button></div><div class="mt">'+
+    (N.noHand?'':kv('На руках <small class="muted">· по операциям</small>',fmt(R.hand),R.hand<0?'neg':'')+(R.saved?kv('<small>в т. ч. отложено в цели</small>','<small>'+fmt(R.saved)+'</small>'):''))+'</div>'+
+    mon.map(asRow).join('')+'<div>'+kv('Всего денег',fmt(N.money),N.money<0?'neg':'','total')+'</div>'+
+    (R.avg&&N.money>0?'<p class="small" style="margin-top:2px">≈ '+String(Math.round(N.money/R.avg*10)/10).replace('.',',')+' мес. ваших средних трат ('+fmt(R.avg)+' в месяц)</p>':'')+
+    '<div class="row"><span>«На руках» по операциям<br><small class="muted">выключите, если вписываете все деньги вручную — иначе посчитаются дважды</small></span><button class="sw'+(N.noHand?'':' on')+'" data-act="as-hand" aria-label="На руках по операциям"></button></div></div>';
+  /* инвестиции */
+  var inv=D.assets.filter(function(a){return a.kind==='inv'}),pl=N.by.inv-R.inv;
+  cards+='<div class="card"><div class="between"><h3>Инвестиции</h3><button class="btn sm ghost" data-act="as-add" data-val="inv">+ Стоимость</button></div><div class="mt">'+
+    kv('Вложено <small class="muted">· по операциям</small>',fmt(R.inv))+'</div>'+inv.map(asRow).join('')+
+    (N.hasInv?'<div>'+kv('Доходность',fmtS(pl)+(R.inv>0?' · '+(pl>=0?'+':'−')+String(Math.abs(Math.round(pl/R.inv*1000)/10)).replace('.',',')+'%':''),pl>=0?'pos':'neg','total')+'</div>':
+      '<p class="small">Впишите, сколько инвестиции стоят сейчас, — приложение покажет доходность. Вложено — операции в категориях «Не расходы».</p>')+'</div>';
+  /* другие активы */
+  var oth=D.assets.filter(function(a){return a.kind==='gold'||a.kind==='prop'||a.kind==='owed'});
+  cards+='<div class="card"><div class="between"><h3>Другие активы</h3><button class="btn sm ghost" data-act="as-add" data-val="gold">+ Добавить</button></div>'+
+    (oth.length?'<div class="mt">'+oth.map(asRow).join('')+kv('Всего',fmt(N.other),'','total')+'</div>':'<p class="small">Золото считается по мировой цене за грамм, имущество — сколько за него дадут сейчас.</p>')+'</div>';
+  /* долги */
+  var dbt=D.assets.filter(function(a){return a.kind==='debt'}),lm=D.loans.length?lnMonth(cm):null,inc3=0,ni=0;
+  for(var k=1;k<=3;k++){var rr=mRange(addMonths(cm,-k)),v=sumIn(rr.from,rr.to,'inc');if(v>0){inc3+=v;ni++}}
+  var load=lm&&lm.total&&ni?lm.total/(inc3/ni)*100:null;
+  cards+='<div class="card"><div class="between"><h3>Долги</h3><button class="btn sm ghost" data-act="as-add" data-val="debt">+ Добавить</button></div><div class="mt">'+
+    (D.loans.length?'<div data-act="open-loans-tab" style="cursor:pointer">'+kv('Кредиты <small class="muted">· остаток по графику</small>',fmt(N.loans))+kv('Платёж за '+MON[+cm.slice(5)-1].toLowerCase(),fmt(lm.total))+
+      (load!=null?kv('<span data-tip="Доля среднего дохода за 3 месяца, которая уходит на кредиты. До 30% — нормально, больше 50% — тяжело">Нагрузка от дохода</span>',Math.round(load)+'%',load>50?'neg':load>30?'':'pos'):'')+'</div>':'')+
+    dbt.map(asRow).join('')+(N.debts?kv('Всего долгов','−'+fmt(N.debts),'neg','total'):'<p class="small">Долгов нет. Кредиты берутся из «Настройки → Кредиты».</p>')+'</div></div>';
+  /* по месяцам */
+  if(ser.length>1)cards+='<div class="card"><h3>Капитал по месяцам</h3>'+nwBars(ser)+'<p class="small">'+(ser.some(function(s){return s.est})?'Светлые — оценка: деньги по операциям на конец месяца, остальное — как сейчас. ':'')+'Точное значение приложение запоминает каждый месяц.</p></div>';
+  /* курсы */
+  cards+='<div class="card"><div class="between"><h3>Курсы</h3><button class="btn sm ghost" data-act="as-fx">'+(FXB?'Загружаю…':'Обновить')+'</button></div>';
+  if(FX&&FX.usd)cards+='<div class="mt">'+kv('1 $',fmt(FX.usd)+' сум')+(FX.eur?kv('1 €',fmt(FX.eur)+' сум'):'')+(FX.rub?kv('1 ₽',fmt(FX.rub)+' сум'):'')+(FX.g?kv('Золото, 1 г',fmt(FX.g)+' сум'):'')+'</div><p class="small">'+esc(FX.src||'')+(FX.d?', на '+shortDate(FX.d)+' '+FX.d.slice(0,4):'')+(FX.g?'. Золото — мировая цена':'')+'</p>';
+  else cards+='<p class="small">Курс не загрузился'+(navigator.onLine?'':' — нет интернета')+'. Можно вписать вручную:</p>';
+  if(!FX||!FX.usd||FX.man)cards+='<div class="row"><span>1 $ =</span><input class="in" data-k="fxm" data-money inputmode="numeric" placeholder="12 000" value="'+money('fxm',FX&&FX.man?Math.round(FX.usd):'')+'"></div><button class="btn sm block" data-act="as-fxman">Сохранить курс</button>';
+  cards+='</div>';
+  return wrap(h+'<div class="cols">'+cards+'</div>');
+}
 function viewNX(){
   var h='<div class="topbar" style="justify-content:flex-start"><button class="icon solid" data-act="nx-back" aria-label="Назад">'+I.back+'</button><h1 style="margin-top:4px;font-size:26px">Не расходы</h1></div>';
   h+='<p class="small" style="margin:0 4px 12px">Отмеченные категории — это вложения, а не траты: инвестиции, вклады, переводы себе. Такие операции остаются в списке, но не входят в расходы и доходы, графики, лимит и виджет. Они идут в «Запас → В инвестициях». Можно отметить несколько.</p>';
@@ -2428,7 +2558,7 @@ function render(){
   if(!UI.loaded)html=wrap('<div class="loading"><div class="spin"></div></div>');
   else if(!D.cats.length)html=viewWelcome();
   else{
-    html=UI.report?viewReport():UI.tab==='ops'?viewOps():UI.tab==='stats'?viewStats():UI.tab==='reports'?viewReports():UI.tab==='limit'?viewLimit():viewSettings();
+    html=UI.report?viewReport():UI.tab==='ops'?viewOps():UI.tab==='stats'?viewStats():UI.tab==='reports'?viewReports():UI.tab==='assets'?viewAssets():UI.tab==='limit'?viewLimit():viewSettings();
     if(UI.tab==='ops'&&UI.search===null&&!DESK)html+='<button class="fab" data-act="add" aria-label="Добавить операцию">+</button>';
     html+=tabbar();
   }
@@ -2661,6 +2791,21 @@ var A={
   'nx-back':function(){UI.setView='cats';window.scrollTo(0,0)},
   'nx-tog':function(el){var c=C.cat[el.dataset.id];if(!c)return;c.nx=!c.nx;if(!c.nx)delete c.nx;rebuild();persist();toast('«'+splitName(c.name).label+'» — '+(c.nx?(c.type==='inc'?'не доход, возврат вложений':'не расход, вложение'):(c.type==='inc'?'снова доход':'снова расход')))},
   'open-res':function(){UI.setView='res';window.scrollTo(0,0)},
+  'as-add':function(el){var k=el.dataset.val||'money';UI.aForm={id:null};UI.aDel=false;UI.d.ak=k;UI.d.an='';UI.d.aa='';UI.d.ac='uzs';window.scrollTo(0,0)},
+  'as-edit':function(el){var a=D.assets.filter(function(x){return x.id===el.dataset.id})[0];if(!a)return;UI.aForm={id:a.id};UI.aDel=false;UI.d.ak=a.kind;UI.d.an=a.name||'';UI.d.aa=a.kind==='gold'?String(a.amount).replace('.',','):String(Math.round(a.amount));UI.d.ac=a.cur||'uzs';window.scrollTo(0,0)},
+  'as-kind':function(el){var o=UI.d.ak;UI.d.ak=el.dataset.val;if((o==='gold')!==(UI.d.ak==='gold'))UI.d.aa=''},
+  'as-cur':function(el){UI.d.ac=el.dataset.val},
+  'as-cancel':function(){UI.aForm=null;UI.aDel=false},
+  'as-save':function(){var F=UI.aForm,k=UI.d.ak||'money',gold=k==='gold',amt=gold?Math.round(lnNum(UI.d.aa)*100)/100:+digits(UI.d.aa);
+    if(!(amt>0)){toast(gold?'Введи вес':'Введи сумму');return}
+    var rec={id:F.id||'as'+newId(),kind:k,name:String(UI.d.an||'').trim().slice(0,60)||akOf(k)[1],amount:amt,cur:gold?'g':(UI.d.ac||'uzs'),at:today()};
+    if(F.id)D.assets=D.assets.map(function(x){return x.id===F.id?rec:x});else D.assets.push(rec);
+    UI.aForm=null;persist();toast('Сохранено');if(rec.cur!=='uzs')fxLoad()},
+  'as-del':function(){if(!UI.aDel){UI.aDel=true;return}var id=UI.aForm.id;D.assets=D.assets.filter(function(x){return x.id!==id});UI.aForm=null;UI.aDel=false;persist();toast('Удалено')},
+  'as-hand':function(){D.aset=D.aset||{};D.aset.noHand=!D.aset.noHand;if(!D.aset.noHand)delete D.aset.noHand;persist()},
+  'as-fx':function(){toast('Загружаю курс…');fxLoad(true,function(ok){toast(ok?'Курс обновлён':'Не удалось загрузить курс')})},
+  'as-fxman':function(){var v=+digits(UI.d.fxm);if(!(v>0)){toast('Введи курс');return}FX={usd:v,eur:FX&&FX.eur||0,rub:FX&&FX.rub||0,g:FX&&FX.g||0,at:Date.now(),d:today(),src:'вписан вручную',man:1};fxSave();toast('Сохранено')},
+  'open-loans-tab':function(){UI.tab='settings';UI.setView='loans';UI.lm=null;UI.lnOpen=null;window.scrollTo(0,0)},
   'open-loans':function(){UI.setView='loans';UI.lm=null;UI.lnOpen=null;window.scrollTo(0,0)},
   'go-loans':function(){UI.tab='settings';UI.setView='loans';UI.lm=null;UI.sShop=null;window.scrollTo(0,0)},
   'ln-nav':function(el){UI.lm=addMonths(UI.lm||lnDefMonth(),+el.dataset.val)},
@@ -2876,7 +3021,7 @@ async function init(){
   if(SEC.pin&&SEC.fid)setTimeout(function(){fidUnlock(true)},350);
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(function(){});
-  setInterval(tick,30000);checkUpdate();apSync(true);statsPing();syncNow();puCheck();
+  setInterval(tick,30000);checkUpdate();apSync(true);if(D&&D.assets&&D.assets.some(function(a){return a.cur&&a.cur!=='uzs'}))fxLoad();statsPing();syncNow();puCheck();
 }
 window.__budget={get D(){return D},PU:function(){return PU},notesBuild:function(){return notesBuild()},sync:function(o){return syncNow(o)},save:function(){rebuild();persist();flush()},UI:UI,render:render,parseReceipt:parseReceipt,dailyNote:dailyNote,weeklyNote:weeklyNote,widgetSummary:widgetSummary,lnMonth:lnMonth};
 init();
