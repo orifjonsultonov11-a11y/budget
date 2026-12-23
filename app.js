@@ -1,7 +1,7 @@
 /* Мой бюджет — учёт доходов/расходов + дневной лимит. Данные хранятся только на этом устройстве. */
 (function(){
 'use strict';
-var APP_VERSION='17.17'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
+var APP_VERSION='17.17.1'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
 /* сравнение версий вида 15, 17.1, 17.17.1: <0, 0, >0 */
 /* версия для компьютера: окно шире 1024 px — боковое меню, две колонки, окна по центру, клавиатура */
 var DESK=false,TOUCH=!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches);
@@ -2320,12 +2320,12 @@ function netAt(d){
   var now=d>=today(),M=moneyAt(now?'9999-12-31':d),o={hand:D.aset&&D.aset.noHand?0:M.hand,cost:M.inv,k:{},invN:0,fxInv:0};AK.forEach(function(x){o.k[x[0]]=0});
   D.assets.forEach(function(a){if(asAmtAt(a,d)===null)return;o.k[a.kind]+=asValAt(a,d);if(a.kind==='inv')o.invN++});
   o.inv=o.invN?o.k.inv:o.cost;o.loans=now?loanDebt():loanDebtAfter(mkOf(d));
-  o.net=o.hand+o.k.money+o.k.dep+o.inv+o.k.gold+o.k.prop+o.k.owed-o.loans-o.k.debt;return o;
+  o.net=o.hand+o.k.money+o.k.dep+o.inv+o.k.gold+o.k.prop+o.k.owed-o.k.debt;return o; /* кредиты в капитал не входят (17.17.1, просьба пользователя) */
 }
 function nwCalc(){
   var o=netAt(today()),R=reserve();o.R=R;o.noHand=!!(D.aset&&D.aset.noHand);o.by=o.k;o.hasInv=o.invN>0;
   o.miss=D.assets.some(function(a){var c=curOf(a);return c!=='uzs'&&!fxRate(c)});
-  o.money=o.hand+o.k.money+o.k.dep;o.other=o.k.gold+o.k.prop+o.k.owed;o.debts=o.loans+o.k.debt;o.assets=o.money+o.inv+o.other;return o;
+  o.money=o.hand+o.k.money+o.k.dep;o.other=o.k.gold+o.k.prop+o.k.owed;o.debts=o.k.debt;o.assets=o.money+o.inv+o.other;return o;
 }
 /* 1. почему изменился капитал между концом дня A и концом дня B */
 function nwWhy(A,B){
@@ -2334,8 +2334,8 @@ function nwWhy(A,B){
   D.assets.forEach(function(x){var aa=asAmtAt(x,A);if(aa===null)return;var c=curOf(x),ra=rateAt(c,A),rb=rateAt(c,B),sg=x.kind==='debt'?-1:1,va=depGrow(x,aa,A);
     var f=sg*va*(rb-ra);fx+=f;if(x.kind==='inv')fxInv+=f;
     if(x.kind==='dep')dep+=(depGrow(x,aa,B)-va)*rb});
-  var inv=a.invN||b.invN?(b.inv-a.inv)-(b.cost-a.cost)-fxInv:0,loans=a.loans-b.loans,total=b.net-a.net,oth=total-sav-fx-inv-dep-loans;
-  return{total:total,a:a.net,b:b.net,items:[['Сбережения — доходы минус расходы',sav],['Курс валют и золота',fx],['Рост инвестиций',inv],['Проценты по депозитам',dep],['Погашено кредитов',loans],['Добавлено или обновлено вручную',oth]].filter(function(x){return Math.abs(x[1])>=500})};
+  var inv=a.invN||b.invN?(b.inv-a.inv)-(b.cost-a.cost)-fxInv:0,total=b.net-a.net,oth=total-sav-fx-inv-dep;
+  return{total:total,a:a.net,b:b.net,items:[['Сбережения — доходы минус расходы',sav],['Курс валют и золота',fx],['Рост инвестиций',inv],['Проценты по депозитам',dep],['Добавлено или обновлено вручную',oth]].filter(function(x){return Math.abs(x[1])>=500})};
 }
 /* капитал по месяцам: запомненный (D.nw) или оценка по операциям и истории активов */
 function nwSeries(N){
@@ -2481,7 +2481,7 @@ function cardWhy(){
   var h='<div class="card"><h3>Почему изменился капитал</h3><div class="seg mt">'+[['m','Этот месяц'],['p','Прошлый'],['y','Год']].map(function(x){return '<button class="'+(w===x[0]?'on':'')+'" data-act="as-why" data-val="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>'+
     '<div class="rbig '+(W.total>=0?'pos':'neg')+'" style="font-size:28px">'+fmtS(W.total)+' <small>сум '+lbl+'</small></div>';
   h+=W.items.length?'<div class="why">'+W.items.map(function(x){var v=Math.round(x[1]);return '<div class="whyr"><span>'+esc(x[0])+'</span><b class="'+(v>=0?'pos':'neg')+'">'+fmtS(v)+'</b><i class="whyb"><i style="width:'+Math.abs(x[1])/mx*100+'%;background:var(--'+(v>=0?'pos':'neg')+')"></i></i></div>'}).join('')+'</div>':'<p class="small">Изменений нет.</p>';
-  h+='<p class="small">'+(wait&&D.assets.some(function(a){return curOf(a)!=='uzs'})?'Загружаю курс на начало периода — пока посчитано по сегодняшнему. ':'')+'Расходы на кредит входят в «Сбережения», а погашенный основной долг возвращается строкой «Погашено кредитов».</p>';
+  h+=(wait&&D.assets.some(function(a){return curOf(a)!=='uzs'})?'<p class="small">Загружаю курс на начало периода — пока посчитано по сегодняшнему.</p>':'');
   return h+'</div>';
 }
 function asNoteLines(d){
@@ -2523,9 +2523,9 @@ function viewAssets(){
   for(var k=1;k<=3;k++){var rr=mRange(addMonths(cm,-k)),v=sumIn(rr.from,rr.to,'inc');if(v>0){inc3+=v;ni++}}
   var load=lm&&lm.total&&ni?lm.total/(inc3/ni)*100:null;
   cards+='<div class="card"><div class="between"><h3>Долги</h3><button class="btn sm ghost" data-act="as-add" data-val="debt">+ Добавить</button></div><div class="mt">'+
-    (D.loans.length?'<div data-act="open-loans-tab" style="cursor:pointer">'+kv('Кредиты <small class="muted">· остаток по графику ›</small>',fmt(N.loans))+kv('Платёж за '+MON[+cm.slice(5)-1].toLowerCase(),fmt(lm.total))+
+    (D.loans.length?'<div data-act="open-loans-tab" style="cursor:pointer">'+kv('Кредиты <small class="muted">· остаток по графику, в капитал не входят ›</small>',fmt(N.loans))+kv('Платёж за '+MON[+cm.slice(5)-1].toLowerCase(),fmt(lm.total))+
       (load!=null?kv('<span data-tip="Доля среднего дохода за 3 месяца, которая уходит на кредиты. До 30% — нормально, больше 50% — тяжело">Нагрузка от дохода</span>',Math.round(load)+'%',load>50?'neg':load>30?'':'pos'):'')+'</div>':'')+
-    dbt.map(asRow).join('')+(N.debts?kv('Всего долгов','−'+fmt(N.debts),'neg','total'):'<p class="small">Долгов нет. Кредиты берутся из «Настройки → Кредиты».</p>')+'</div></div>';
+    dbt.map(asRow).join('')+(N.debts?kv('Всего долгов','−'+fmt(N.debts),'neg','total'):dbt.length||D.loans.length?'':'<p class="small">Долгов нет. Кредиты берутся из «Настройки → Кредиты».</p>')+'</div></div>';
   cards+=cardLnPlan()+cardCompare(N);
   if(ser.length>1)cards+='<div class="card"><h3>Капитал по месяцам</h3>'+nwBars(ser)+'<p class="small">'+(ser.some(function(s){return s.est})?'Светлые — оценка по операциям и истории активов. ':'')+'Точное значение приложение запоминает каждый месяц.</p></div>';
   cards+='<div class="card"><div class="between"><h3>Курсы</h3><button class="btn sm ghost" data-act="as-fx">'+(FXB?'Загружаю…':'Обновить')+'</button></div>';
