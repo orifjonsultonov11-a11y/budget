@@ -1,7 +1,7 @@
 /* Мой бюджет — учёт доходов/расходов + дневной лимит. Данные хранятся только на этом устройстве. */
 (function(){
 'use strict';
-var APP_VERSION='17.14'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
+var APP_VERSION='17.15'; /* = version in version.json and CACHE in sw.js. После 17 — 17.1 … 17.17, затем 17.17.1 */
 /* сравнение версий вида 15, 17.1, 17.17.1: <0, 0, >0 */
 /* версия для компьютера: окно шире 1024 px — боковое меню, две колонки, окна по центру, клавиатура */
 var DESK=false,TOUCH=!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches);
@@ -67,7 +67,7 @@ function normalize(d){
   d=d||emptyData();
   d.v=2;d.cats=Array.isArray(d.cats)?d.cats:[];d.tx=Array.isArray(d.tx)?d.tx:[];d.zero=d.zero||{};
   if(d.limit&&(!Array.isArray(d.limit.periods)||!d.limit.periods.length))d.limit=null;
-  d.inbox=Array.isArray(d.inbox)?d.inbox:[];d.loans=Array.isArray(d.loans)?d.loans:[];d.goals=Array.isArray(d.goals)?d.goals:[];d.mcat=d.mcat||{};d.mname=d.mname||{};d.apSeen=Array.isArray(d.apSeen)?d.apSeen:[];d.rcSeen=Array.isArray(d.rcSeen)?d.rcSeen:[];
+  d.inbox=Array.isArray(d.inbox)?d.inbox:[];d.loans=Array.isArray(d.loans)?d.loans:[];d.goals=Array.isArray(d.goals)?d.goals:[];d.mcat=d.mcat||{};d.mname=d.mname||{};d.mmemo=d.mmemo||{};d.apSeen=Array.isArray(d.apSeen)?d.apSeen:[];d.rcSeen=Array.isArray(d.rcSeen)?d.rcSeen:[];
   d.del=d.del&&typeof d.del==='object'?d.del:{};d.mt=d.mt&&typeof d.mt==='object'?d.mt:{};d.ap=d.ap||{url:'',key:''};if(!d.ap.key)d.ap.key=randKey();
   return d;
 }
@@ -205,7 +205,7 @@ function ingestReceipt(text,t0,id){
   if(D.rcSeen.indexOf(rc.key)>=0||rcNear(rc))return 'dup';
   D.rcSeen.push(rc.key);if(D.rcSeen.length>500)D.rcSeen=D.rcSeen.slice(-500);
   var t=rc.t||t0||Date.now(),date=rc.t?rc.date:localDay(t),c=rc.amount>0&&merCat(rc.mk),nm=(rc.mk&&D.mname[rc.mk])||rc.mer;id=id||('rc'+newId());
-  if(rc.mer&&c){D.tx.push({id:'ap'+id,type:'exp',date:date,amount:rc.amount,cat:c,note:nm,memo:'',t:t,mer:rc.mer,mk:rc.mk,src:rc.src});return 'added'}
+  if(rc.mer&&c){D.tx.push({id:'ap'+id,type:'exp',date:date,amount:rc.amount,cat:c,note:nm,memo:(rc.mk&&D.mmemo[rc.mk])||'',t:t,mer:rc.mer,mk:rc.mk,src:rc.src});return 'added'}
   D.inbox.push({id:id,amount:rc.amount||0,mer:rc.mer,mk:rc.mk,src:rc.src,date:date,t:t});return 'wait';
 }
 /* та же покупка другим чеком (Paynet + налоговый): сумма та же, время ±3 мин */
@@ -227,7 +227,7 @@ function apSync(force){
       if(it.text){var st=ingestReceipt(it.text,t,it.id);if(st==='added')added++;else if(st==='wait')wait++;else if(st==='dup')dup++;return}
       amt=parseAmt(it.amount);mer=String(it.merchant||'').trim().slice(0,80);mk=normM(mer);if(!(amt>0))return;
       var c=amt>0&&merCat(mk),nm=(mk&&D.mname[mk])||mer;
-      if(mer&&c){D.tx.push({id:'ap'+it.id,type:'exp',date:date,amount:amt,cat:c,note:nm,memo:'',t:t,mer:mer,mk:mk,src:src});added++}
+      if(mer&&c){D.tx.push({id:'ap'+it.id,type:'exp',date:date,amount:amt,cat:c,note:nm,memo:(mk&&D.mmemo[mk])||'',t:t,mer:mer,mk:mk,src:src});added++}
       else{D.inbox.push({id:it.id,amount:amt||0,mer:mer,mk:mk,src:src,date:date,t:t});wait++}
     });
     if(D.apSeen.length>500)D.apSeen=D.apSeen.slice(-500);
@@ -807,7 +807,7 @@ function openEditor(opts){
   var t=opts.id?D.tx.filter(function(x){return x.id===opts.id})[0]:null;
   var ib=opts.inbox?D.inbox.filter(function(x){return x.id===opts.inbox})[0]:null;
   if(t)UI.editor={id:t.id,type:t.type,date:t.date,expr:String(t.amount),cat:t.cat,note:t.note||'',memo:t.memo||'',panel:null,catParent:null,del:false,t:t.t,mer:t.mer,mk:t.mk||(t.mer?normM(t.mer):null),src:t.src};
-  else if(ib)UI.editor={id:null,inbox:ib.id,mer:ib.mer,mk:ib.mk||normM(ib.mer),src:ib.src||'Apple Pay',type:'exp',date:ib.date,expr:ib.amount?String(ib.amount):'',cat:merCat(ib.mk||normM(ib.mer)),note:(ib.mk&&D.mname[ib.mk])||(isAnon(ib.mk)?'':ib.mer)||'',memo:'',panel:'cat',catParent:null,del:false,t:ib.t};
+  else if(ib)UI.editor={id:null,inbox:ib.id,mer:ib.mer,mk:ib.mk||normM(ib.mer),src:ib.src||'Apple Pay',type:'exp',date:ib.date,expr:ib.amount?String(ib.amount):'',cat:merCat(ib.mk||normM(ib.mer)),note:(ib.mk&&D.mname[ib.mk])||(isAnon(ib.mk)?'':ib.mer)||'',memo:(ib.mk&&D.mmemo[ib.mk])||'',panel:'cat',catParent:null,del:false,t:ib.t};
   else UI.editor={id:null,type:opts.type||'exp',date:opts.date||today(),expr:'',cat:null,note:'',memo:'',panel:'calc',catParent:null,del:false};
 }
 function calcEval(expr){
@@ -858,7 +858,10 @@ function edSave(more){
   if(!isDate(E.date)){toast('Проверь дату');return false}
   var rec={id:E.id||(E.inbox?'ap'+E.inbox:newId()),type:E.type,date:E.date,amount:a,cat:E.cat,note:E.note.trim(),memo:E.memo.trim(),t:E.t||Date.now()};
   if(!E.id&&!E.inbox&&E.date!==today()){rec.t=U(E.date)+12*36e5}
-  if(E.mer){rec.mer=E.mer;var mk=E.mk||normM(E.mer);if(mk){rec.mk=mk;if(E.type==='exp')D.mcat[mk]=E.cat;if(isAnon(mk)&&rec.note&&rec.note!==E.mer)D.mname[mk]=rec.note}if(E.src)rec.src=E.src}
+  if(E.mer){rec.mer=E.mer;var mk=E.mk||normM(E.mer);if(mk){rec.mk=mk;if(E.type==='exp'){D.mcat[mk]=E.cat;
+    /* версия 17.15: магазин запоминает и заметку (название), и описание — как категорию, последнее выигрывает */
+    if(rec.note&&rec.note!==E.mer)D.mname[mk]=rec.note;else delete D.mname[mk];
+    if(rec.memo)D.mmemo[mk]=rec.memo;else delete D.mmemo[mk]}}if(E.src)rec.src=E.src}
   if(E.inbox){var ibid=E.inbox;D.inbox=D.inbox.filter(function(x){return x.id!==ibid})}
   if(E.id){D.tx=D.tx.map(function(x){return x.id===E.id?rec:x})}else D.tx.push(rec);
   rebuild();persist();
@@ -1614,7 +1617,7 @@ var SY=null,SYB=false,syT=null,HS=null,MUTN=0,syTick=0;
 try{SY=JSON.parse(localStorage.getItem('budget-sync')||'null')}catch(e){}
 function sySave(){try{if(SY)localStorage.setItem('budget-sync',JSON.stringify(SY));else localStorage.removeItem('budget-sync')}catch(e){}}
 function syOn(){return !!(SY&&SY.ek&&D&&apBase()&&D.ap.key)}
-var SYM=['limit','zero','mcat','mname'];
+var SYM=['limit','zero','mcat','mname','mmemo'];
 function recH(r){return JSON.stringify(r,function(k,v){return k==='u'?undefined:v})}
 function syColl(d){return [['t:',d.tx],['c:',d.cats],['g:',d.goals],['i:',d.inbox],['l:',d.loans]]}
 function apcH(d){return JSON.stringify([d.ap.url||'',d.ap.key||''])}
@@ -1629,7 +1632,7 @@ function stamp(){
   var old=now-400*864e5;Object.keys(D.del).forEach(function(k){if(D.del[k]<old)delete D.del[k]});
   return ch;
 }
-function syPayload(d){return{v:1,tx:d.tx,cats:d.cats,goals:d.goals,inbox:d.inbox,loans:d.loans,del:d.del||{},mt:d.mt||{},zero:d.zero,mcat:d.mcat,mname:d.mname,limit:d.limit,apc:{url:d.ap.url||'',key:d.ap.key||''},apSeen:d.apSeen,rcSeen:d.rcSeen,lastBackup:d.lastBackup||null,importedAt:d.importedAt||null}}
+function syPayload(d){return{v:1,tx:d.tx,cats:d.cats,goals:d.goals,inbox:d.inbox,loans:d.loans,del:d.del||{},mt:d.mt||{},zero:d.zero,mcat:d.mcat,mname:d.mname,mmemo:d.mmemo,limit:d.limit,apc:{url:d.ap.url||'',key:d.ap.key||''},apSeen:d.apSeen,rcSeen:d.rcSeen,lastBackup:d.lastBackup||null,importedAt:d.importedAt||null}}
 /* сравнение без учёта порядка ключей и записей */
 function stable(v){if(Array.isArray(v))return '['+v.map(stable).join(',')+']';if(v&&typeof v==='object')return '{'+Object.keys(v).sort().filter(function(k){return v[k]!==undefined}).map(function(k){return JSON.stringify(k)+':'+stable(v[k])}).join(',')+'}';return JSON.stringify(v===undefined?null:v)}
 function canon(p){var q={};Object.keys(p).forEach(function(k){q[k]=p[k]});['tx','cats','goals','inbox','loans'].forEach(function(k){q[k]=(p[k]||[]).slice().sort(function(a,b){return a.id<b.id?-1:a.id>b.id?1:0})});['apSeen','rcSeen'].forEach(function(k){q[k]=(p[k]||[]).slice().sort()});return stable(q)}
@@ -1644,7 +1647,7 @@ function syMerge(L,R){
   Object.keys(lm).concat(Object.keys(rm)).forEach(function(k){mt[k]=Math.max(lm[k]||0,rm[k]||0)});M.mt=mt;
   var rNew=function(k){return (rm[k]||0)>(lm[k]||0)};
   if(rNew('limit'))M.limit=R.limit;
-  ['zero','mcat','mname'].forEach(function(k){var a=L[k]||{},b=R[k]||{},o={};if(rNew(k)){Object.keys(a).forEach(function(x){o[x]=a[x]});Object.keys(b).forEach(function(x){o[x]=b[x]})}else{Object.keys(b).forEach(function(x){o[x]=b[x]});Object.keys(a).forEach(function(x){o[x]=a[x]})}M[k]=o});
+  ['zero','mcat','mname','mmemo'].forEach(function(k){var a=L[k]||{},b=R[k]||{},o={};if(rNew(k)){Object.keys(a).forEach(function(x){o[x]=a[x]});Object.keys(b).forEach(function(x){o[x]=b[x]})}else{Object.keys(b).forEach(function(x){o[x]=b[x]});Object.keys(a).forEach(function(x){o[x]=a[x]})}M[k]=o});
   if(rNew('apc')&&R.apc&&R.apc.url){M.ap={};Object.keys(L.ap||{}).forEach(function(x){M.ap[x]=L.ap[x]});M.ap.url=R.apc.url;M.ap.key=R.apc.key}
   ['apSeen','rcSeen'].forEach(function(k){var s={},o=[];(L[k]||[]).concat(R[k]||[]).forEach(function(x){if(!s[x]){s[x]=1;o.push(x)}});M[k]=o.slice(-500)});
   ['lastBackup','importedAt'].forEach(function(k){var a=L[k]||'',b=R[k]||'';M[k]=(a>b?a:b)||null});
